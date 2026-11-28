@@ -61,6 +61,7 @@ CLOUD SERVICE (Metadata & Relay Only — No Raw Content)
 - [`TEAM.md`](./TEAM.md) — Team collaboration log and individual branch verification.
 - [`docs/DEMO.md`](./docs/DEMO.md) — 5-minute Week 13 demo script, Wi-Fi-off rehearsal checklist, and honest system limits.
 - [`docs/STATUS.md`](./docs/STATUS.md) — Honest pre-demo evidence & readiness status table.
+- [`docs/interviews.md`](./docs/interviews.md) — Verbatim student interview log.
 - [`docs/viva/README.md`](./docs/viva/README.md) & [`docs/evidence/README.md`](./docs/evidence/README.md) — Viva defense notes and evidence screenshots index.
 - [`demo/`](./demo) — Synthetic 8-file sample study folder and 5-query verification suite.
 
