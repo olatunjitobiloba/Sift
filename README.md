@@ -134,7 +134,7 @@ CLOUD SERVICE (Metadata & Relay Only — No Raw Content)
    pip install -r requirements-semantic.txt
    ```
    - **First-run timing note:** Installing `sentence-transformers` downloads PyTorch and transformers (~150 MB+ wheels, ~1–3 min depending on connection). The very first semantic query (`?mode=meaning`) downloads `all-MiniLM-L6-v2` (~90 MB from Hugging Face) once into `~/.cache/huggingface/hub` and takes ~3–15 seconds depending on bandwidth. Subsequent runs work offline (~413 ms per warm query encode on CPU; note that the current experimental endpoint re-embeds chunks per query).
-   - **Experimental status:** Keyword search remains the default (`mode=keyword`). Meaning mode currently ignores `ext` and `folder` filters.
+   - **Experimental status:** Keyword search remains the default (`mode=keyword`). Meaning mode supports `ext` and `folder` filters but currently re-embeds candidate chunks at query time.
 
 7. **Run the Demo Dataset Rehearsal:**
    See [`docs/DEMO.md`](./docs/DEMO.md) and [`demo/queries.json`](./demo/queries.json). After launching the agent, evaluate the 5 known demo queries with:

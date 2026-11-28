@@ -1,6 +1,7 @@
 import os
 import time
 import tempfile
+import threading
 from pathlib import Path
 
 os.environ["SIFT_HOME"] = tempfile.mkdtemp()  # must be set before importing app
@@ -62,18 +63,65 @@ def test_pause_blocks_scan():
     client.post("/resume", headers=H)
 
 
-def test_pause_mid_scan_halts():
+def test_pause_mid_scan_halts(monkeypatch):
+    client.delete("/index", headers=H)
     d = tempfile.mkdtemp()
-    for i in range(20):
+    for i in range(6):
         with open(os.path.join(d, f"note_{i}.txt"), "w", encoding="utf-8") as f:
-            f.write(f"Sample note content {i} for pause test\n" * 50)
+            f.write(f"Sample note content {i} for pause test\n")
+
+    orig_extract = agent.extract
+    first_done = threading.Event()
+    allow_rest = threading.Event()
+
+    def controlled_extract(fp):
+        txt = orig_extract(fp)
+        first_done.set()
+        allow_rest.wait(timeout=5)
+        return txt
+
+    monkeypatch.setattr(agent, "extract", controlled_extract)
     client.post("/folders", json={"path": d}, headers=H)
-    client.post("/scan", headers=H)
+    assert client.post("/scan", headers=H).status_code == 202
+    assert first_done.wait(timeout=5)
+    # Pause after first file has started, before remaining files run
     client.post("/pause", headers=H)
+    allow_rest.set()
     wait_scan()
     status = client.get("/scan/status", headers=H).json()
     assert not status["running"]
+    assert 1 <= status["done"] < status["total"]
     client.post("/resume", headers=H)
+
+
+def test_concurrent_scan_returns_409(monkeypatch):
+    d = tempfile.mkdtemp()
+    with open(os.path.join(d, "slow.txt"), "w", encoding="utf-8") as f:
+        f.write("concurrent scan guard")
+    orig_extract = agent.extract
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_extract(fp):
+        entered.set()
+        release.wait(timeout=5)
+        return orig_extract(fp)
+
+    monkeypatch.setattr(agent, "extract", slow_extract)
+    client.post("/folders", json={"path": d}, headers=H)
+    results = []
+
+    def trigger():
+        results.append(client.post("/scan", headers=H).status_code)
+
+    t1 = threading.Thread(target=trigger)
+    t1.start()
+    assert entered.wait(timeout=5)
+    results.append(client.post("/scan", headers=H).status_code)
+    release.set()
+    t1.join(timeout=5)
+    wait_scan()
+    assert sorted(results) == [202, 409]
 
 
 def test_delete_index_empties_search():
@@ -183,29 +231,49 @@ def test_meaning_and_hybrid_modes():
     pytest = __import__("pytest")
     pytest.importorskip("sentence_transformers")
     d = tempfile.mkdtemp()
+    sub = os.path.join(d, "sub")
+    os.mkdir(sub)
     with open(os.path.join(d, "marsupial.txt"), "w", encoding="utf-8") as f:
         f.write("The quokka is a small Australian creature known for smiling.")
+    with open(os.path.join(sub, "marsupial_md.md"), "w", encoding="utf-8") as f:
+        f.write("A smiling Australian marsupial lives on Rottnest Island.")
     client.post("/folders", json={"path": d}, headers=H)
     client.post("/scan", headers=H)
     wait_scan()
 
-    # Meaning mode matches conceptual query
+    # Meaning mode matches conceptual query and respects ext/folder filters
     res_m = client.get(
         "/search",
-        params={"q": "smiling Australian animal", "mode": "meaning"},
+        params={"q": "smiling Australian animal", "mode": "meaning", "ext": "md", "folder": sub},
         headers=H,
     ).json()
-    assert len(res_m) >= 1
-    assert "marsupial.txt" in res_m[0]["file"]
+    assert len(res_m) == 1
+    assert res_m[0]["file"].endswith("marsupial_md.md")
     assert "score" in res_m[0]
 
-    # Hybrid mode also matches
+    # Hybrid mode also respects filters (ext + folder)
     res_h = client.get(
         "/search",
-        params={"q": "smiling Australian animal", "mode": "hybrid"},
+        params={"q": "smiling Australian animal", "mode": "hybrid", "ext": "txt", "folder": d},
         headers=H,
     ).json()
-    assert len(res_h) >= 1
-    assert "marsupial.txt" in res_h[0]["file"]
+    assert len(res_h) == 1
+    assert res_h[0]["file"].endswith("marsupial.txt")
+
+
+def test_keyword_dedupe_across_many_chunks():
+    d = tempfile.mkdtemp()
+    # 60 chunks matching "capybara" in one file (exceeds initial batch=50 and limit*5=10)
+    many_chunks = "\n\n".join(f"capybara paragraph {i} " + ("filler " * 140) for i in range(60))
+    with open(os.path.join(d, "big.txt"), "w", encoding="utf-8") as f:
+        f.write(many_chunks)
+    with open(os.path.join(d, "small.txt"), "w", encoding="utf-8") as f:
+        f.write("capybara single hit")
+    client.post("/folders", json={"path": d}, headers=H)
+    client.post("/scan", headers=H)
+    wait_scan()
+    hits = client.get("/search", params={"q": "capybara", "limit": 2}, headers=H).json()
+    assert len(hits) == 2
+    assert {os.path.basename(h["file"]) for h in hits} == {"big.txt", "small.txt"}
 
 

@@ -29,6 +29,7 @@ SCAN = {
     "failed": 0,
     "removed": 0,
 }
+SCAN_LOCK = threading.Lock()
 
 if not TOKEN_PATH.exists():
     TOKEN_PATH.write_text(secrets.token_urlsafe(32), encoding="utf-8")
@@ -230,17 +231,19 @@ def do_scan():
                     SCAN["removed"] += 1
             c.commit()
     finally:
-        SCAN["running"] = False
+        with SCAN_LOCK:
+            SCAN["running"] = False
 
 
 @app.post("/scan", dependencies=auth, status_code=202)
 def scan():
-    with db() as c:
-        if is_paused(c):
-            raise HTTPException(409, "Indexing is paused")
-    if SCAN["running"]:
-        raise HTTPException(409, "Scan already running")
-    SCAN["running"] = True
+    with SCAN_LOCK:
+        with db() as c:
+            if is_paused(c):
+                raise HTTPException(409, "Indexing is paused")
+        if SCAN["running"]:
+            raise HTTPException(409, "Scan already running")
+        SCAN["running"] = True
     threading.Thread(target=do_scan, daemon=True).start()
     return {"started": True}
 
@@ -250,48 +253,72 @@ def scan_status():
     return SCAN
 
 
+def _filter_clauses(ext: str, folder: str):
+    """Build parameterized SQL predicates for optional ext and folder filters."""
+    clauses, args = [], []
+    if ext:
+        e = "." + re.sub(r"[^a-z0-9]", "", ext.lower())
+        clauses.append("lower(path) LIKE ?")
+        args.append("%" + e)
+    if folder:
+        pre = str(Path(folder).expanduser().resolve()) + os.sep
+        clauses.append("substr(path,1,?)=?")
+        args += [len(pre), pre]
+    return clauses, args
+
+
 @app.get("/search", dependencies=auth)
 def search(q: str, limit: int = 10, ext: str = "", folder: str = "", mode: str = "keyword"):
+    limit = max(1, min(limit, 50))
+    clauses, filter_args = _filter_clauses(ext, folder)
+
     if mode in ("meaning", "semantic", "hybrid"):
+        if not q.strip():
+            return []
         from semantic import rank_chunks, rank_hybrid
+
+        sql = "SELECT path, text FROM chunks"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
         with db() as c:
-            rows = c.execute("SELECT path, text FROM chunks").fetchall()
-        if mode == "hybrid":
-            results = rank_hybrid(rows, q, min(limit, 50))
-        else:
-            results = rank_chunks(rows, q, min(limit, 50))
-        return [{"file": p, "snippet": t[:160], "score": round(s, 4)}
-                for p, t, s in results]
+            rows = c.execute(sql, filter_args).fetchall()
+        results = (
+            rank_hybrid(rows, q, limit)
+            if mode == "hybrid"
+            else rank_chunks(rows, q, limit)
+        )
+        return [{"file": p, "snippet": t[:160], "score": round(s, 4)} for p, t, s in results]
 
     # quote each word so user text cannot break FTS5 syntax
     terms = [t.replace('"', "") for t in q.split() if t.strip('"')]
     if not terms:
         return []
     match = " ".join(f'"{t}"' for t in terms)
-    limit = min(limit, 50)
     sql = ("SELECT path, snippet(chunks, 1, '[', ']', '...', 12), bm25(chunks) "
            "FROM chunks WHERE chunks MATCH ?")
     args = [match]
-    if ext:
-        e = "." + re.sub(r"[^a-z0-9]", "", ext.lower())
-        sql += " AND lower(path) LIKE ?"
-        args.append("%" + e)
-    if folder:
-        pre = str(Path(folder).expanduser().resolve()) + os.sep
-        sql += " AND substr(path,1,?)=?"
-        args += [len(pre), pre]
-    sql += " ORDER BY bm25(chunks) LIMIT ?"
-    args.append(limit * 5)  # fetch extra, then keep one chunk per file
+    if clauses:
+        sql += " AND " + " AND ".join(clauses)
+        args.extend(filter_args)
+    sql += " ORDER BY bm25(chunks)"
+
+    batch = max(limit * 5, 50)
+    out, seen, offset = [], set(), 0
     with db() as c:
-        rows = c.execute(sql, args).fetchall()
-    out, seen = [], set()
-    for path, snip, score in rows:
-        if path in seen:
-            continue
-        seen.add(path)
-        out.append({"file": path, "snippet": snip, "score": -score})
-        if len(out) == limit:
-            break
+        while len(out) < limit:
+            rows = c.execute(f"{sql} LIMIT ? OFFSET ?", args + [batch, offset]).fetchall()
+            if not rows:
+                break
+            for path, snip, score in rows:
+                if path in seen:
+                    continue
+                seen.add(path)
+                out.append({"file": path, "snippet": snip, "score": -score})
+                if len(out) == limit:
+                    break
+            if len(rows) < batch:
+                break
+            offset += batch
     return out
 
 

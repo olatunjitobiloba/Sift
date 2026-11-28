@@ -31,7 +31,7 @@
 
 ### Context & Problem Statement
 During Sprint 1, the team explored two implementations for the local desktop agent:
-1. A Node.js prototype (`agent-node/`) using Express and `better-sqlite3`.
+1. A Node.js prototype (removed after Sprint 1 decision) using Express and `better-sqlite3`.
 2. A Python service (`agent/app.py`) using FastAPI, SQLite with WAL mode, and `pypdf`.
 
 With Sprint 2 introducing local semantic search (vector embeddings via `sentence-transformers`) and local audio transcription (`faster-whisper` quantized int8 models), having two competing codebases introduces technical debt and team confusion. A single language must be pinned for the local agent.
