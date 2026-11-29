@@ -83,14 +83,40 @@ button {
   margin-bottom: 27px;
 }
 
-.brand-icon {
-  height: 36px;
-  width: 36px;
-  background: var(--accent);
-  color: white;
-  border-radius: 11px;
-  display: grid;
-  place-items: center;
+.brand-mark {
+  display: inline-flex;
+  width: 29px;
+  height: 29px;
+  flex-shrink: 0;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  border: 1px solid #43dcd3;
+  border-radius: 9px;
+  background: linear-gradient(145deg, #1bbcb9, #12667a);
+  box-shadow: 0 0 22px rgb(54 214 208 / 22%);
+}
+
+.brand-mark span {
+  width: 3px;
+  border-radius: 3px;
+  background: #eaffff;
+  transform: rotate(14deg);
+}
+
+.brand-mark span:nth-child(1) {
+  height: 8px;
+  margin-bottom: 7px;
+}
+
+.brand-mark span:nth-child(2) {
+  height: 14px;
+  margin-bottom: 6px;
+}
+
+.brand-mark span:nth-child(3) {
+  height: 10px;
+  margin-bottom: 6px;
 }
 
 .brand-name {
