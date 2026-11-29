@@ -6,7 +6,7 @@ Store screenshots and proof artifacts here so every report claim and viva answer
 |---|---|---|
 | **CI Green on Working PR (#7)** | Recorded ([Run #46054562110](https://github.com/olatunjitobiloba/Sift/actions/runs/46054562110)) | `ci-green-pr7.png` |
 | **CI Red on Deliberate Broken PR (#16)** | Recorded ([Run #45127475641](https://github.com/olatunjitobiloba/Sift/actions/runs/45127475641)) | `ci-red-pr16-blocked.png` |
-| **CI Green on `main` (after PR #7 merges)** | Pending PR #7 merge | `ci-green-main.png` |
+| **CI Green on `main` (PR #7 merged)** | Done ([Run #46183585406](https://github.com/olatunjitobiloba/Sift/actions/runs/46183585406)) | `ci-green-main.png` |
 | **GitHub Branch Protection Settings** | Configured by Somto (`test` required + 1 review) | `branch-protection-main.png` |
 | **8 User Stories + Board WIP Counts (`<= 5` To Do)** | Live on [Project Board #2](https://github.com/users/olatunjitobiloba/projects/2) | `project-board-wip.png` |
 | **Dr. Comfort Lawal Written Stack Approval** | Pending written reply screenshot | `lecturer-java-approval.png` |

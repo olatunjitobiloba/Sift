@@ -63,7 +63,7 @@ CLOUD SERVICE (Metadata & Relay Only — No Raw Content)
 - [`docs/STATUS.md`](./docs/STATUS.md) — Honest pre-demo evidence & readiness status table.
 - [`docs/interviews.md`](./docs/interviews.md) — Verbatim student interview log.
 - [`docs/viva/README.md`](./docs/viva/README.md) & [`docs/evidence/README.md`](./docs/evidence/README.md) — Viva defense notes and evidence screenshots index.
-- [`demo/`](./demo) — Synthetic 8-file sample study folder and 5-query verification suite.
+- [`demo/`](./demo) — Synthetic 9-file sample study folder and 5-query verification suite.
 
 ---
 
@@ -74,15 +74,12 @@ CLOUD SERVICE (Metadata & Relay Only — No Raw Content)
 - Python **3.10+** (verified on Python 3.12 CI and Python 3.13 Windows)
 - Node.js **18+ LTS** (for Web / Mobile / Cloud Relay)
 
-### Quick Start (Fresh Clone)
+### Quick Start (Fresh Clone from `main`)
 
 1. **Clone the repository and enter `agent/`:**
    ```bash
-   git clone https://github.com/olatunjitobiloba/Sift.git sift-fresh
-   cd sift-fresh
-   # Until PR #7 merges to main, check out feature/agent-skeleton:
-   git checkout feature/agent-skeleton
-   cd agent
+   git clone https://github.com/olatunjitobiloba/Sift.git sift-test
+   cd sift-test/agent
    ```
 
 2. **Create a virtual environment and install core dependencies** (takes ~5–15 seconds):
@@ -124,21 +121,28 @@ CLOUD SERVICE (Metadata & Relay Only — No Raw Content)
    Pass that value in the `X-Sift-Token` HTTP header on all endpoints except `/health`. (If you started on `8766`, replace `8765` with `8766`.)
 
 5. **Run Unit Tests & End-to-End Smoke Test** (installs lightweight `pytest` + `httpx`):
-   ```bash
-   pip install -r requirements.txt pytest httpx
-   pytest -q
-   python smoke.py
-   ```
+   - **Windows (PowerShell):**
+     ```powershell
+     .\.venv\Scripts\python.exe -m pip install -r requirements.txt pytest httpx
+     .\.venv\Scripts\python.exe -m pytest -q
+     .\.venv\Scripts\python.exe smoke.py
+     ```
+   - **macOS / Linux:**
+     ```bash
+     pip install -r requirements.txt pytest httpx
+     pytest -q
+     python smoke.py
+     ```
 
 6. **Optional: Enable Experimental Semantic / Hybrid Search (`mode=meaning` / `mode=hybrid`):**
-   ```bash
-   pip install -r requirements-semantic.txt
-   ```
+   - **Windows (PowerShell):** `.\.venv\Scripts\python.exe -m pip install -r requirements-semantic.txt`
+   - **macOS / Linux:** `pip install -r requirements-semantic.txt`
    - **First-run timing note:** Installing `sentence-transformers` downloads PyTorch and transformers (~150 MB+ wheels, ~1–3 min depending on connection). The very first semantic query (`?mode=meaning`) downloads `all-MiniLM-L6-v2` (~90 MB from Hugging Face) once into `~/.cache/huggingface/hub` and takes ~3–15 seconds depending on bandwidth. Subsequent runs work offline (~413 ms per warm query encode on CPU; note that the current experimental endpoint re-embeds chunks per query).
    - **Experimental status:** Keyword search remains the default (`mode=keyword`). Meaning mode supports `ext` and `folder` filters but currently re-embeds candidate chunks at query time.
 
 7. **Run the Demo Dataset Rehearsal:**
-   See [`docs/DEMO.md`](./docs/DEMO.md) and [`demo/queries.json`](./demo/queries.json). After launching the agent, evaluate the 5 known demo queries with:
+   See [`docs/DEMO.md`](./docs/DEMO.md) and [`demo/queries.json`](./demo/queries.json). Keep the agent running from Step 3 (`port 8765` or `8766`), open a second terminal in `sift-test/agent`, index `../demo`, and verify the 5 demo queries:
    ```bash
    python ../eval/run_eval.py ../demo/queries.json
    ```
+   *(On Windows without activated `.venv`, run `.\.venv\Scripts\python.exe ../eval/run_eval.py ../demo/queries.json`.)*
