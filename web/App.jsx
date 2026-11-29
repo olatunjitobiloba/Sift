@@ -385,7 +385,11 @@ function App() {
 
       <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : 'sidebar-closed'}`}>
         <div className="brand">
-          <div className="brand-icon"><Sparkles size={21} /></div>
+         <div className="brand-mark">
+  <span></span>
+  <span></span>
+  <span></span>
+</div>
           <div className="brand-name">sift<span>.</span></div>
           <button className="close-sidebar" onClick={() => setSidebarOpen(false)}>
             <X size={18} />
