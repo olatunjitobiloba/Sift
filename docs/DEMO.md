@@ -15,9 +15,23 @@
 ## 1. Pre-Flight Checklist (5 Minutes Before Presenting)
 
 1. Confirm port `8765` is free (or run on `8766` if another local bridge occupies `8765`).
-2. Confirm the synthetic demo folder [`demo/`](../demo) exists with 8 `.txt`/`.md` files (no personal/private files).
+2. Confirm the synthetic demo folder [`demo/`](../demo) exists with 9 team-written `.txt`/`.md` files (no personal/private files).
 3. Record a 30-second backup screen capture of the working desktop + Expo mobile flow in advance.
 4. Keep a mobile hotspot ready in case the demo room Wi-Fi isolates devices on the LAN.
+
+---
+
+## 1B. Self-Checking Demo Queries (`demo/queries.json`)
+
+| # | Query String | Expected Target File | Demo Purpose |
+|---|---|---|---|
+| 1 | `deadlock` | [`os_deadlocks.txt`](../demo/os_deadlocks.txt) | Core live keyword hit & snippet highlight (Step 2) |
+| 2 | `Thevenin` | [`circuits_thevenin.txt`](../demo/circuits_thevenin.txt) | Circuit analysis verification |
+| 3 | `normal form BCNF` | [`db_normalization.md`](../demo/db_normalization.md) | Markdown `.md` parsing verification |
+| 4 | `three-way handshake` | [`networks_tcp_handshake.md`](../demo/networks_tcp_handshake.md) | Multi-word phrase search |
+| 5 | `X9Q-409-KZ` | [`lab_codes.txt`](../demo/lab_codes.txt) | **Keyword-only unique identifier hit** (exact alphanumeric token found cleanly by FTS5 keyword mode) |
+
+*Excluded on stage (Step 3):* [`private_budget.txt`](../demo/private_budget.txt) (indexed initially so all 9 files scan, then purged on rescan via `private_*` exclusion while remaining untouched on disk).
 
 ---
 
@@ -37,14 +51,14 @@ Grab your token (`$TOKEN = Get-Content $HOME\.sift\token`) and show `GET /search
 
 ### Step 2: Add `demo/`, Scan, and Search `"deadlock"` (0:40 – 1:30)
 1. In the Web UI (or API), add the [`demo/`](../demo) folder.
-2. Trigger Scan (`POST /scan`) and show progress telemetry (`GET /scan/status` -> 8 files indexed).
+2. Trigger Scan (`POST /scan`) and show progress telemetry (`GET /scan/status` -> 9 files indexed).
 3. Search **`"deadlock"`**.
-4. Point out the contextual `[deadlock]` snippet from `os_deadlocks.txt`, deduplicated to one card per matching file.
+4. Point out the contextual `[deadlock]` snippet from `os_deadlocks.txt`, deduplicated to one card per matching file. Also search `"X9Q-409-KZ"` to show exact identifier matching (`lab_codes.txt` only).
 
 ### Step 3: Add Exclusion, Rescan, and Verify Removal (1:30 – 2:15)
 1. Show `private_budget.txt` currently appears in `"Indexed files"` (`GET /files`).
 2. Add exclusion pattern `private_*` (`POST /excludes` with `{"pattern": "private_*"}`).
-3. Re-run Scan (`POST /scan`) -> `removed: 1`.
+3. Re-run Scan (`POST /scan`) -> `removed: 1` (`8` remaining).
 4. Check `GET /files` and search `"private_demo_marker"`: `private_budget.txt` is gone from SQLite while untouched on disk.
 
 ### Step 4: Pause, Refuse Scan, and Resume (2:15 – 2:55)
@@ -53,7 +67,7 @@ Grab your token (`$TOKEN = Get-Content $HOME\.sift\token`) and show `GET /search
 3. Toggle **Resume** (`POST /resume` -> `{"paused": false}`), run Scan (`POST /scan` -> `202 Accepted`), confirming normal operation resumes.
 
 ### Step 5: Open "Indexed Files", Delete Index, Verify Zero Results (2:55 – 3:35)
-1. Open the **Indexed files** view (`GET /files`) showing all 7 remaining demo notes.
+1. Open the **Indexed files** view (`GET /files`) showing all 8 remaining demo notes.
 2. Click **Delete index** (`DELETE /index`).
 3. Re-run the `"deadlock"` search and inspect `GET /files`: confirm **zero results** immediately, while files on disk inside `demo/` remain untouched.
 
@@ -63,7 +77,7 @@ Grab your token (`$TOKEN = Get-Content $HOME\.sift\token`) and show `GET /search
 2. Execute a query from the phone and show matching filename and snippet.
 
 ### Step 7: CI Gatekeeper & Evaluation Limits (4:15 – 5:00)
-1. Open GitHub PR [#7](https://github.com/olatunjitobiloba/Sift/pull/7) and [`docs/CI.md`](./CI.md) showing the green `test` check (unit tests + `smoke.py`), plus the proof run where a broken test blocked merge (RED) before fixing (GREEN).
+1. Open `main` GitHub Actions ([Run #46183585406](https://github.com/olatunjitobiloba/Sift/actions/runs/46183585406), PR [#7](https://github.com/olatunjitobiloba/Sift/pull/7) merged) and [`docs/CI.md`](./CI.md) showing green `test` checks on `main`, plus PR #16 proving a broken test blocks merge (RED) before fixing (GREEN).
 2. Present [`eval/BASELINE.md`](../eval/BASELINE.md) and [`eval/SPIKE.md`](../eval/SPIKE.md), explicitly noting the honest limits below.
 
 ---

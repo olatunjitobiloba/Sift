@@ -1,0 +1,5 @@
+# Synthetic Lab Reference Identifiers (Keyword-Exact Demo File)
+
+Archive identifier: X9Q-409-KZ
+Cabinet slot: BIN-77B
+Lab station serial: SIFT-DEMO-09
