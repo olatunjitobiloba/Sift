@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import {
   LayoutDashboard, FolderOpen, Search, Settings, ShieldCheck, Sparkles,
-  FileText, FileImage, FileSpreadsheet, Clock3, Star, Trash2, Plus,
+  Clock3, Star, Trash2, Plus,
   ChevronRight, ChevronDown, HardDrive, ScanSearch, ArrowUpRight, Menu,
   X, SlidersHorizontal, Activity, LockKeyhole, CheckCircle2, CircleHelp,
   Files
