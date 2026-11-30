@@ -14,6 +14,9 @@ function App() {
   const [activePage, setActivePage] = useState('Overview')
   const [search, setSearch] = useState('')
  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 760)
+  const [results, setResults] = useState(null)   // null = not searched yet
+  const [loading, setLoading] = useState(false)
+  const [searchError, setSearchError] = useState('')
 
   const menuItems = [
     { name: 'Overview', icon: LayoutDashboard },
@@ -29,10 +32,28 @@ function App() {
   ]
 
 
-  const handleSearch = () => {
-    if (search.trim()) {
-      setActivePage('Search')
+  const handleSearch = async () => {
+    const q = search.trim()
+    if (!q) return
+    setActivePage('Search')
+    setLoading(true)
+    setSearchError('')
+    setResults(null)
+    const token = localStorage.getItem('sift_token') || ''
+    try {
+      const url = `http://127.0.0.1:8765/search?q=${encodeURIComponent(q)}&limit=10`
+      const res = await fetch(url, { headers: { 'X-Sift-Token': token } })
+      if (res.status === 401) {
+        setSearchError('Agent returned 401. Paste your token in Settings.')
+        setLoading(false)
+        return
+      }
+      const data = await res.json()
+      setResults(data.results ?? data)
+    } catch (err) {
+      setSearchError('Could not reach agent on 127.0.0.1:8765. Is it running?')
     }
+    setLoading(false)
   }
 
  const navigate = (page) => {
@@ -244,11 +265,27 @@ function App() {
         <p>Ask questions in everyday language. Sift helps you find information across your indexed files.</p>
       </div>
       {renderSearch()}
+      {loading && <p style={{padding:'1rem',color:'#888'}}>Searching…</p>}
+      {searchError && <p style={{padding:'1rem',color:'#c0392b'}}>{searchError}</p>}
+      {results !== null && results.length === 0 && !loading && (
+        <p style={{padding:'1rem',color:'#888'}}>No results found.</p>
+      )}
+      {results !== null && results.length > 0 && (
+        <div className="search-results" style={{padding:'0 1.5rem 1.5rem'}}>
+          {results.map((r, i) => (
+            <div key={i} style={{borderBottom:'1px solid #eee',padding:'0.75rem 0'}}>
+              <div style={{fontWeight:600,fontSize:'0.9rem'}}>{r.path?.split(/[\/]/).pop() ?? r.path}</div>
+              {r.snippet && <div style={{fontSize:'0.82rem',color:'#555',marginTop:'0.25rem'}} dangerouslySetInnerHTML={{__html: r.snippet}} />}
+              <div style={{fontSize:'0.75rem',color:'#aaa',marginTop:'0.2rem'}}>{r.path}</div>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="search-info">
         <ShieldCheck size={19} />
         <div>
-          <strong>Search with confidence</strong>
-          <p>Search is designed to work with your locally indexed content. Results will be connected when the local search API is integrated.</p>
+          <strong>Search runs locally</strong>
+          <p>Results come from the Sift agent on 127.0.0.1:8765. Your files never leave your device.</p>
         </div>
       </div>
     </div>
