@@ -105,3 +105,21 @@ Organized under the 3 core themes: **Pick**, **Find**, and **Control**. Acceptan
 > *As a student, I want Sift to suggest where a file belongs and let me approve it, so that my folders get tidy without surprises.*
 1. **Happy:** Given a suggestion exists, when I click Approve, then only that file moves, and I can undo it.
 2. **Edge:** Given I do not approve, when time passes, then no file is moved.
+
+
+---
+
+## Interview Evidence — Privacy Requirement
+
+**Source:** 2 student interviews, 2026-11-30 (see [`docs/interviews.md`](./interviews.md))
+
+Both interviewees raised privacy unprompted when asked if they would allow a tool to read their folders:
+- Jordell: *"my only worry would be security"*
+- Feranmi: *"when my data is being sent somewhere else"*
+
+**Link to requirements:**
+- Supports **local-first default**: agent binds to `127.0.0.1` only; no data sent to external servers in keyword mode.
+- Supports **opt-in folder model**: `POST /folders` requires explicit user action before any file is indexed.
+- Must disclose at demo and viva: `~/.sift/index.db` is unencrypted plaintext SQLite.
+
+**Limitation:** n=2, convenience sample, same course. "Would you allow it?" is hypothetical. Do not claim validated market demand.
