@@ -60,13 +60,14 @@ button {
   background: var(--sidebar);
   border-right: 1px solid var(--border);
   min-height: 100vh;
-  padding: 25px 17px 16px;
+  padding: 20px 17px 14px;
   display: flex;
   flex-direction: column;
   position: fixed;
   top: 0;
   left: 0;
   bottom: 0;
+  overflow-y: auto;
   z-index: 20;
   transition: transform 0.25s ease;
 }
@@ -80,7 +81,7 @@ button {
   align-items: center;
   gap: 10px;
   padding: 0 8px;
-  margin-bottom: 27px;
+  margin-bottom: 18px;
 }
 
 .brand-icon {
@@ -117,7 +118,7 @@ button {
   padding: 11px;
   border: 1px solid var(--border);
   border-radius: 11px;
-  margin-bottom: 29px;
+  margin-bottom: 18px;
 }
 
 .workspace-avatar {
@@ -152,7 +153,7 @@ button {
 }
 
 .sidebar-group {
-  margin-bottom: 27px;
+  margin-bottom: 16px;
 }
 
 .menu-label {
@@ -217,11 +218,11 @@ button {
 }
 
 .privacy-card {
-  padding: 16px;
+  padding: 12px 14px;
   background: #F3F8F5;
   border: 1px solid #E2EEE8;
   border-radius: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 10px;
 }
 
 .privacy-card-top {
