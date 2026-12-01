@@ -1,28 +1,30 @@
 # Sift Evidence & Readiness Audit (`docs/STATUS.md`)
 
-**Last Updated:** 2026-11-27  
-**Target Demo Date:** Friday, 4 December 2026  
+**Last Updated:** 2026-12-01 (Day 19 Code Freeze — 3 days before demo)
+**Target Demo Date:** Friday, 4 December 2026
 
 Honest tracking of required evidence items. Items without complete verified proof remain explicitly marked **`not done`** until closed.
 
-| Item | Status (`done` / `not done`) | Observed State & Proof (File or Link) |
+| Item | Status | Observed State & Proof |
 |---|---|---|
-| **CI green on `main`** | **done** | PR [#7](https://github.com/olatunjitobiloba/Sift/pull/7) approved by `@SergiusE` and merged into `main` (`e437d26`); `main` push CI **[Run #46183585406](https://github.com/olatunjitobiloba/Sift/actions/runs/46183585406)** passed green in **21s**. Ruleset `Protect main` (`#27233570`) enforces 1 PR approval + required `test` CI check (`bypass_actors: []`), and PR #16 proved broken tests turn CI red. |
-| **`/api` backend relay** | **scaffold only, Docker untested** | On branch `feature/api-scaffold` (commit `199b41a` fixed `package.json` ES module + `tsc` build, no PR open yet). Port `3000` `/health` verified locally; `api/docker-compose.yml` + `api/.env.example` remain deferred/empty. Decision: keep `/api` as scaffold only; demo working agent flow. |
-| **Eval: keyword vs meaning scores** | **done** | Recorded on 15 lecture notes / 15 human-memory queries in [`eval/SPIKE.md`](../eval/SPIKE.md) & [`eval/BASELINE.md`](../eval/BASELINE.md): Keyword strict AND MRR `0.00`, Keyword lenient OR MRR `0.89`, Embedding & Hybrid RRF (`k=60`) MRR `0.97`. |
-| **2+ real student interviews** | **not done** | Verbatim log template ready in [`docs/interviews.md`](./interviews.md); ask 2 classmates *"How do you find old lecture notes today?"* this weekend and paste word-for-word quotes before Sunday night. |
-| **Dr Comfort's approval in writing** | **not done** | Verbal/relayed approval (`React, Expo, Express`) is recorded as ADR 002 in [`docs/DECISIONS.md`](./DECISIONS.md); written screenshot confirming Python local agent & weekly Java Swing labs is still pending. |
-| **1,000-file search timing (`NFR1`)** | **done** | Measured live via [`eval/time_search.py`](../eval/time_search.py) on 2026-11-27 (1,000 synthetic `.txt` files, scan `10.24s`, `n=20` HTTP queries): **median `0.0230s`, max `0.0606s`** (Windows 11, i7-13620H). Logged in [`eval/BASELINE.md`](../eval/BASELINE.md) (speed only, not relevance quality). |
-| **Fresh-clone test passed** | **done (local) / not done (2nd machine)** | Passed clean `.venv` fresh-clone test & timed 5-minute demo rehearsal on Toby's laptop (`main` / Day 17 branch); still pending a teammate running the `README.md` Quick Start on a second machine. |
+| **CI green on `main`** | **done** | Four consecutive green runs on `main`, latest PR #18 ([Run #46279598668](https://github.com/olatunjitobiloba/Sift/actions/runs/46279598668)). Branch protection enforced. |
+| **`/api` backend** | **deferred — scaffold only (`ADR 003`)** | Merged via PR #19. Port `3000`, `/health` ok. Does not ship in Week 13 demo ([`docs/DECISIONS.md`](./DECISIONS.md) ADR 003). |
+| **Web frontend** | **fixed & wired (PR #21)** | Fixed `r.file` mapping, Settings token + port input, safe JSX snippet highlight, `8765`/`8766` fallback, and ESLint/Vite clean build. Needs PR #21 approval to merge into `main`. |
+| **Eval scores** | **done** | [`eval/SPIKE.md`](../eval/SPIKE.md): Keyword lenient MRR `0.89`, Hybrid RRF MRR `0.97`. |
+| **2+ real student interviews** | **done — n=2, text, convenience sample** | [`docs/interviews.md`](./interviews.md): Jordell and Feranmi (2026-11-30, text message). Same course — say "early signal from 2 students", not "validated". |
+| **Dr Comfort's approval in writing** | **not done** | Verbal approval in ADR 002 ([`docs/DECISIONS.md`](./DECISIONS.md)). Written screenshot pending. |
+| **1,000-file timing (NFR1)** | **done** | [`eval/BASELINE.md`](../eval/BASELINE.md): median `0.023s`, max `0.061s` (`n=20`). Synthetic `.txt` files, speed only. |
+| **Fresh-clone test** | **done (Toby laptop) / pending (second machine)** | 2026-11-29: clone to working agent `177.53s` (`demo_steps=29.23s`), 5/5 demo queries MRR `1.00`, `21 passed 1 skipped`. Web + second machine pass pending tonight. |
+| **Team viva notes (`docs/viva/<name>.md`)** | **1 / 5 done** | Only [`docs/viva/tobi.md`](./viva/tobi.md) exists on `main`. `sharon.md`, `philip.md`, `elisha.md`, `somto.md` still missing. |
 
 ---
 
-## Team Module Ownership Status (Add Your Evidence)
+## Team Module Ownership
 
-| Owner | Module / Evidence Task | Status | Target File |
+| Owner | Task | Status | File |
 |---|---|---|---|
-| **Somto** | Confirm `main` CI green, branch protection screenshot, `docs/REQUIREMENTS.md` check | `not done` | [`docs/evidence/`](./evidence/README.md) |
-| **Sharon** | UI accessibility & error states checklist + 5 viva lines | `not done` | `docs/UI-CHECK.md`, `docs/viva/sharon.md` |
-| **Philip** | Mobile pairing demo recording + 5 viva lines | `not done` | `docs/viva/philip.md` |
-| **Elisha** | `/api` scaffold (port `3000` `/health` ok, `tsc` fails `TS1295`, Docker empty/untested, PR pending) + `docs/TRANSCRIPTION.md` + 5 viva lines | `scaffold only` | `api/`, `docs/TRANSCRIPTION.md`, `docs/viva/elisha.md` |
-| **Tobi** | Local agent, `NFR1` 1,000-file timing, ADR 001/002, CI, 5 viva lines | `done` *(pending PR #7 merge + Java email)* | [`docs/viva/tobi.md`](./viva/tobi.md), [`eval/BASELINE.md`](../eval/BASELINE.md) |
+| **Somto** | Branch protection screenshot, CI evidence + 5 viva lines | `not done` | [`docs/evidence/`](./evidence/README.md), `docs/viva/somto.md` |
+| **Sharon** | UI merged (`web/`), search box wired + verified. 5 viva lines pending. | `ui done / viva not done` | `docs/viva/sharon.md` |
+| **Philip** | Mobile pairing backup recording (`docs/evidence/`) + 5 viva lines | `not done` | `docs/viva/philip.md` |
+| **Elisha** | `/api` scaffold merged (`ADR 003` deferred for demo). 5 viva lines pending. | `api done / viva not done` | `docs/viva/elisha.md` |
+| **Tobi** | Agent, NFR1, ADRs 001–003, CI, viva lines, interviews, live web search fix | `done` | [`docs/viva/tobi.md`](./viva/tobi.md) |

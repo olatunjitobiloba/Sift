@@ -14,6 +14,11 @@ function App() {
   const [activePage, setActivePage] = useState('Overview')
   const [search, setSearch] = useState('')
  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 760)
+  const [agentToken, setAgentToken] = useState(() => localStorage.getItem('sift_token') || '')
+  const [agentPort, setAgentPort] = useState(() => localStorage.getItem('sift_port') || '8765')
+  const [results, setResults] = useState(null)   // null = not searched yet
+  const [loading, setLoading] = useState(false)
+  const [searchError, setSearchError] = useState('')
 
   const menuItems = [
     { name: 'Overview', icon: LayoutDashboard },
@@ -28,11 +33,102 @@ function App() {
     { name: 'Trash', icon: Trash2 },
   ]
 
+  const fileNameFromPath = (filePath) => (filePath ? filePath.split(/[/\\]/).pop() : '')
 
-  const handleSearch = () => {
-    if (search.trim()) {
-      setActivePage('Search')
+  const renderSnippet = (text) =>
+    text.split(/(\[[^\]]+\])/g).map((part, idx) =>
+      part.startsWith('[') && part.endsWith(']') && part.length > 2 ? (
+        <mark
+          key={idx}
+          style={{
+            background: '#173D30',
+            color: '#8BD7B7',
+            padding: '0 4px',
+            borderRadius: '4px',
+          }}
+        >
+          {part.slice(1, -1)}
+        </mark>
+      ) : (
+        part
+      )
+    )
+
+  const handleTokenChange = (value) => {
+    setAgentToken(value)
+    localStorage.setItem('sift_token', value)
+  }
+
+  const handlePortChange = (value) => {
+    setAgentPort(value)
+    localStorage.setItem('sift_port', value)
+  }
+
+  const fetchSearchFromPort = async (q, port, token) => {
+    const url = `http://127.0.0.1:${port}/search?q=${encodeURIComponent(q)}&limit=10`
+    return fetch(url, { headers: { 'X-Sift-Token': token.trim() } })
+  }
+
+  const isSiftAgentHealthy = async (port) => {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/health`)
+      if (!res.ok) return false
+      const info = await res.json()
+      return info?.service === 'sift-agent'
+    } catch {
+      return false
     }
+  }
+
+  const handleSearch = async () => {
+    const q = search.trim()
+    if (!q) return
+    setActivePage('Search')
+    setLoading(true)
+    setSearchError('')
+    setResults(null)
+    const preferredPort = /^\d+$/.test(agentPort.trim()) ? agentPort.trim() : '8765'
+    let activePort = preferredPort
+    let res = null
+    try {
+      res = await fetchSearchFromPort(q, preferredPort, agentToken)
+      if (res.status === 404 && preferredPort === '8765' && (await isSiftAgentHealthy('8766'))) {
+        activePort = '8766'
+        res = await fetchSearchFromPort(q, '8766', agentToken)
+      }
+    } catch {
+      if (preferredPort === '8765' && (await isSiftAgentHealthy('8766'))) {
+        try {
+          activePort = '8766'
+          res = await fetchSearchFromPort(q, '8766', agentToken)
+        } catch {
+          res = null
+        }
+      }
+    }
+
+    if (!res) {
+      setSearchError(`Could not reach Sift agent on 127.0.0.1:${preferredPort}. Start the agent first.`)
+      setLoading(false)
+      return
+    }
+    if (res.status === 401) {
+      setSearchError('401 Unauthorized. Paste your ~/.sift/token in Settings.')
+      setLoading(false)
+      return
+    }
+    if (!res.ok) {
+      setSearchError(`Agent on 127.0.0.1:${activePort} returned HTTP ${res.status}.`)
+      setLoading(false)
+      return
+    }
+    try {
+      const data = await res.json()
+      setResults(Array.isArray(data) ? data : data.results ?? [])
+    } catch {
+      setSearchError(`Invalid JSON response from 127.0.0.1:${activePort}.`)
+    }
+    setLoading(false)
   }
 
  const navigate = (page) => {
@@ -244,11 +340,82 @@ function App() {
         <p>Ask questions in everyday language. Sift helps you find information across your indexed files.</p>
       </div>
       {renderSearch()}
+      {loading && <p style={{ padding: '1rem', color: '#A7B0AA' }}>Searching local index...</p>}
+      {searchError && (
+        <div
+          style={{
+            padding: '0.9rem 1.2rem',
+            marginBottom: '1rem',
+            background: '#2B1618',
+            border: '1px solid #5C282B',
+            borderRadius: '12px',
+            color: '#F2B8B5',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+          }}
+        >
+          <span>{searchError}</span>
+          <button className="text-button" onClick={() => navigate('Settings')}>
+            Open Settings
+          </button>
+        </div>
+      )}
+      {results !== null && results.length === 0 && !loading && (
+        <p style={{ padding: '1rem', color: '#A7B0AA' }}>No matching indexed files found.</p>
+      )}
+      {results !== null && results.length > 0 && (
+        <div
+          className="search-results"
+          style={{
+            background: '#151B18',
+            border: '1px solid #303B35',
+            borderRadius: '13px',
+            padding: '0.25rem 1.25rem',
+            marginBottom: '1rem',
+          }}
+        >
+          {results.map((r, i) => {
+            const fullPath = r.file ?? r.path ?? ''
+            return (
+              <div
+                key={fullPath || i}
+                style={{
+                  borderBottom: i < results.length - 1 ? '1px solid #303B35' : 'none',
+                  padding: '0.9rem 0',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
+                  <div style={{ fontWeight: 600, fontSize: '0.95rem', color: '#F5F4EF' }}>
+                    {fileNameFromPath(fullPath) || 'Untitled result'}
+                  </div>
+                  {typeof r.score === 'number' && (
+                    <span style={{ fontSize: '0.78rem', color: '#8CCEB0' }}>
+                      score {r.score.toFixed(2)}
+                    </span>
+                  )}
+                </div>
+                {r.snippet && (
+                  <div style={{ fontSize: '0.85rem', color: '#C2CDC5', marginTop: '0.35rem', lineHeight: 1.5 }}>
+                    {renderSnippet(r.snippet)}
+                  </div>
+                )}
+                {fullPath && (
+                  <div style={{ fontSize: '0.75rem', color: '#8193A8', marginTop: '0.3rem', wordBreak: 'break-all' }}>
+                    {fullPath}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
       <div className="search-info">
         <ShieldCheck size={19} />
         <div>
-          <strong>Search with confidence</strong>
-          <p>Search is designed to work with your locally indexed content. Results will be connected when the local search API is integrated.</p>
+          <strong>Search runs locally</strong>
+          <p>Results come from the Sift agent on 127.0.0.1:{agentPort || '8765'}. Your files never leave your device.</p>
         </div>
       </div>
     </div>
@@ -341,6 +508,48 @@ function App() {
       </div>
 
       <div className="settings-card">
+        <div className="settings-row">
+          <div className="settings-icon"><LockKeyhole size={19} /></div>
+          <div>
+            <strong>Local agent token and port</strong>
+            <p>Paste the token from ~/.sift/token (sent via X-Sift-Token to 127.0.0.1 only, saved in browser localStorage).</p>
+            <div style={{ display: 'flex', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>
+              <input
+                type="password"
+                aria-label="Agent token"
+                value={agentToken}
+                onChange={(e) => handleTokenChange(e.target.value)}
+                placeholder="Paste X-Sift-Token here"
+                style={{
+                  flex: '1 1 240px',
+                  padding: '8px 11px',
+                  borderRadius: '8px',
+                  border: '1px solid #3A4540',
+                  background: '#202624',
+                  color: '#F5F4EF',
+                  fontSize: '12px',
+                }}
+              />
+              <input
+                type="text"
+                aria-label="Agent port"
+                value={agentPort}
+                onChange={(e) => handlePortChange(e.target.value)}
+                placeholder="8765"
+                style={{
+                  width: '82px',
+                  padding: '8px 11px',
+                  borderRadius: '8px',
+                  border: '1px solid #3A4540',
+                  background: '#202624',
+                  color: '#F5F4EF',
+                  fontSize: '12px',
+                }}
+              />
+            </div>
+          </div>
+          <span className="settings-status">{agentToken.trim() ? 'Token set' : 'Token missing'}</span>
+        </div>
         <div className="settings-row">
           <div className="settings-icon"><ShieldCheck size={19} /></div>
           <div>

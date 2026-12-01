@@ -2,6 +2,23 @@
 
 ---
 
+## ADR 003: Week 13 Demo Scope — `/api` Scaffold Deferred & Fresh-Clone Verification
+
+**Date:** 2026-12-01 (Day 19 Code Freeze)  
+**Status:** Accepted  
+**Deciders:** Olatunji Oluwatobiloba (Product Owner / Local Agent Lead), Elisha Oghweremu (Backend Lead), CPE434 Team 19  
+
+### Decision
+1. **Does `/api` ship in the Week 13 live demo? No — scaffold only.**
+   - `api/` ([`api/src/index.ts`](../api/src/index.ts), merged via PR #19 on `main`) runs Express/TypeScript on port `3000` with `GET /health` returning `{"status":"ok"}`. PostgreSQL and Redis setup (`docker-compose.yml`) were removed and deferred because Docker is untested and no relay/pairing endpoints are implemented yet.
+   - For the 4 Dec demo, all live desktop operations talk directly to the local Python FastAPI agent (`agent/app.py` on `127.0.0.1:8765`, auto-falling back to `8766` if occupied), paired with the React `web/` search UI (`web/App.jsx` wired to `GET /search`) and Philip's mobile backup capture. Keeping `/api` out of the live critical path removes unverified runtime dependencies under code freeze.
+2. **Python vs. Node.js for the Local Agent (Summary of ADR 001/002):**
+   - The local desktop agent stays **Python 3.10+ (FastAPI + SQLite FTS5)** rather than Node.js so `sentence-transformers` and `faster-whisper` run without Node child-process wrappers, while Node/Express stays limited to the `api/` cloud-relay scaffold.
+3. **Fresh-Clone Verification Status:**
+   - Passed clean fresh-clone test from the repo on Windows (2026-11-29, recorded in [`docs/DEMO.md`](./DEMO.md) Section 3): clean `.venv` install (`137.39 s` cold), full `demo/` walkthrough (`29.23 s`), total end-to-end `177.53 s`, `21 passed, 1 skipped` in `pytest`, `smoke.py` OK, and `5/5` [`demo/queries.json`](../demo/queries.json) queries hit Rank 1 (`MRR 1.00`, `1,535.7 ms` total). A second team machine clone test including `web/` (`npm ci && npm run dev`) remains logged for tonight's team rehearsal.
+
+---
+
 ## ADR 002: Course Stack Approval (Sift Exempt from Java Requirement)
 
 **Date:** 2026-11-15 *(confirmed by lecturer)* · **Recorded:** 2026-11-27  

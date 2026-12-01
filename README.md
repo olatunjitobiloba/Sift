@@ -146,3 +146,13 @@ CLOUD SERVICE (Metadata & Relay Only — No Raw Content)
    python ../eval/run_eval.py ../demo/queries.json
    ```
    *(On Windows without activated `.venv`, run `.\.venv\Scripts\python.exe ../eval/run_eval.py ../demo/queries.json`.)*
+
+8. **Run the Web Search UI (Live Demo Companion):**
+   Keep the local agent running from Step 3, then open a second terminal in `sift-test/web`:
+   ```bash
+   npm ci
+   npm run lint
+   npm run build
+   npm run dev -- --port 5173
+   ```
+   Open `http://localhost:5173`, click **Settings**, and paste your token from `~/.sift/token` (`$HOME\.sift\token` on Windows; adjust the port field only if your agent is on `8766`). Once the [`demo/`](./demo) folder is added and scanned, type `deadlock` on the **Search** page to see live results from the local agent. *(The `/api` Express scaffold in [`api/`](./api) runs separately on port `3000` `/health` only and is not required for the desktop demo — see [`docs/DECISIONS.md`](./docs/DECISIONS.md) ADR 003.)*

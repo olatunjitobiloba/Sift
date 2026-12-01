@@ -15,9 +15,10 @@
 ## 1. Pre-Flight Checklist (5 Minutes Before Presenting)
 
 1. Confirm port `8765` is free (or run on `8766` if another local bridge occupies `8765`).
-2. Confirm the synthetic demo folder [`demo/`](../demo) exists with 9 team-written `.txt`/`.md` files (no personal/private files).
-3. Record a 30-second backup screen capture of the working desktop + Expo mobile flow in advance.
-4. Keep a mobile hotspot ready in case the demo room Wi-Fi isolates devices on the LAN.
+2. Start the React Web UI (`cd web && npm run dev -- --port 5173`), open **Settings**, and paste the token from `~/.sift/token` (`$HOME\.sift\token` on Windows). *(Keep `.venv` and `web/node_modules` pre-installed before stepping on stage; `/api` is scaffold-only and does not need to run.)*
+3. Confirm the synthetic demo folder [`demo/`](../demo) exists with 9 team-written `.txt`/`.md` files (no personal/private files).
+4. Record a 30-second backup screen capture of the working desktop + Expo mobile flow in advance.
+5. Keep a mobile hotspot ready in case the demo room Wi-Fi isolates devices on the LAN.
 
 ---
 
@@ -50,10 +51,10 @@ curl http://127.0.0.1:8765/health   # expects {"ok":true,"service":"sift-agent"}
 Grab your token (`$TOKEN = Get-Content $HOME\.sift\token`) and show `GET /search` without the header returns `401 Unauthorized`.
 
 ### Step 2: Add `demo/`, Scan, and Search `"deadlock"` (0:40 – 1:30)
-1. In the Web UI (or API), add the [`demo/`](../demo) folder.
+1. In the API terminal (since folder selection, exclusions, pause, and delete remain terminal endpoints under code freeze), add the [`demo/`](../demo) folder via `POST /folders`.
 2. Trigger Scan (`POST /scan`) and show progress telemetry (`GET /scan/status` -> 9 files indexed).
-3. Search **`"deadlock"`**.
-4. Point out the contextual `[deadlock]` snippet from `os_deadlocks.txt`, deduplicated to one card per matching file. Also search `"X9Q-409-KZ"` to show exact identifier matching (`lab_codes.txt` only).
+3. Search **`"deadlock"`** live in the **React Web UI** (`http://localhost:5173` -> calls `GET /search` on `127.0.0.1:8765` with `X-Sift-Token`).
+4. Point out the highlighted `deadlock` snippet from `os_deadlocks.txt`, deduplicated to one card per matching file. Also search `"X9Q-409-KZ"` to show exact identifier matching (`lab_codes.txt` only).
 
 ### Step 3: Add Exclusion, Rescan, and Verify Removal (1:30 – 2:15)
 1. Show `private_budget.txt` currently appears in `"Indexed files"` (`GET /files`).
@@ -90,10 +91,12 @@ Run the script twice with **Wi-Fi turned off** (or localhost-only isolation) pri
 
 ---
 
-## 4. Honest Limits (Mandatory Disclosure)
+## 4. Honest Limits (Mandatory Disclosure & Limitations Slide)
 
-1. **Small Team-Written Eval Set:** Our evaluation corpus (`15` notes in `sample_lecture_notes/` and `9` files in `demo/`) was authored by the team, so Recall@5 (`1.00`) and MRR (`0.89` lenient keyword / `0.97` meaning & hybrid) are rough directional guides, not generalized benchmarks.
-2. **Small-Quality Corpus vs. Synthetic Speed Timing:** `NFR1` keyword HTTP search passed `< 2.0 s` on **1,000 synthetic `.txt` files** ([`eval/time_search.py`](../eval/time_search.py): **median `0.0230 s`**, **max `0.0606 s`**, scan `10.24 s`, `n=20`), plus `3.49 ms` total (`0.23 ms/q`) direct FTS5 on 15 lecture notes, `1,535.7 ms` HTTP total on 5 `demo/` queries, and `412.8 ms/q` warm CPU query encoding on 63 chunks. However, the 1,000-file test uses repetitive synthetic `.txt` files (testing **speed only**, not real PDF/mixed retrieval quality or meaning-mode scale).
-3. **Local Processing Is the Goal — Not "100% Private" or "Secure":** Files stay on the laptop in local keyword/embedding modes (`127.0.0.1` binding + token auth), but formal security penetration testing has not been performed.
-4. **Local Index Is Unencrypted:** The SQLite database (`~/.sift/index.db`) is stored on disk in plaintext SQLite format without at-rest encryption. Any user or process with local OS read permissions to `$HOME/.sift` can read indexed snippets.
-5. **Known Operational Gaps:** Experimental meaning mode re-embeds at query time in the current prototype and downloads ~90 MB of weights on the very first semantic query.
+Use only verified facts in the demo and Limitations slide:
+
+1. **Interviews (Early Signal Only):** 2 Computer Engineering classmates answered via text message (convenience sample, same course, not representative). Do not claim validated demand ([`docs/interviews.md`](./interviews.md)).
+2. **Speed vs. Quality Eval Scope:** `NFR1` keyword HTTP search passed `< 2.0 s` at **median `0.0230 s`, max `0.0606 s`** (`n=20`, scan `10.24 s`) on 1,000 synthetic `.txt` files on one machine (not tested on real mixed PDFs/notes or meaning mode at scale). Quality metrics (`Recall@5 = 1.00`, `MRR = 0.89` lenient keyword / `0.97` meaning & hybrid) come from 15 team-written notes and `9` demo files (`1,535.7 ms` HTTP total on 5 queries), so treat them as directional guides only.
+3. **Semantic Search & Transcription (Experimental):** Local meaning mode (`mode=meaning` / `mode=hybrid`) re-embeds chunks per query (`412.8 ms/q` warm CPU encode on 63 chunks; downloads ~90 MB weights on first run). Local Whisper transcription has no verified end-to-end audio benchmark in `eval/` yet.
+4. **Privacy Boundary (Never Say "100% Private" or "100% Secure"):** Processing stays local by default (`127.0.0.1` binding + `X-Sift-Token` auth), **but SQLite `~/.sift/index.db` is stored unencrypted on disk** (`$HOME/.sift`), and no formal penetration test has been run.
+5. **File Moves (`Backlog`):** Human-in-the-loop file move suggestions remain in backlog (Issue [#11](https://github.com/olatunjitobiloba/Sift/issues/11)) and do not ship in this demo.
