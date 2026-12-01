@@ -62,5 +62,5 @@ Measured using [`eval/time_search.py`](./time_search.py) against a live local Si
 
 ### Known Limitations & Caveats
 - **Small Team-Written Corpus:** The 15-note dataset and 15 queries were written by the team, so Recall@5 and MRR figures are rough directional guides rather than generalized benchmarks.
-- **Scale Target Unmeasured:** The ISO 25010 `NFR1` `< 2.0 s` target at 1,000 files has not yet been benchmarked; all latency measurements above reflect the 15-file (63-chunk) corpus.
+- **1,000-File Benchmark Scope:** ISO 25010 `NFR1` (`< 2.0 s`) was measured at **median `0.0230 s`, max `0.0606 s`** (`n=20`, scan `10.24 s`) on 1,000 synthetic repetitive `.txt` files on one machine; mixed real PDFs/notes and meaning mode at 1,000-file scale remain unmeasured.
 - **Query Precision Tradeoff:** When student memory queries use descriptive conceptual terms rather than exact technical vocabulary, keyword BM25 drops in rank precision (e.g. diode barrier potential dropped to Rank 3, pullup resistors dropped to Rank 2, Phong reflection dropped to Rank 2), and strict implicit-AND queries return 0 hits (`MRR 0.00`). Meaning and hybrid modes address this by lifting MRR to `0.97`.
