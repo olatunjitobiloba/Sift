@@ -1,0 +1,741 @@
+openapi: 3.0.3
+info:
+  title: Sift Cloud API
+  version: 0.1.0
+  description: |
+    Cloud API and command relay for Sift. Metadata only: no file content,
+    file names, transcripts or embeddings ever pass through this API.
+
+    DRAFT v0.1 for team review. Items marked PROPOSED are not in the TRD yet
+    and need team agreement.
+
+    Conventions
+    - Auth: user endpoints take a user JWT (15 min). Device endpoints take a
+      device token (scoped to one device, revocable).
+    - A user asking for another user's device or command gets 404, not 403,
+      so the API never confirms that someone else's resource exists.
+    - Every error uses the same shape (see Error).
+    - Timestamps are ISO 8601 UTC.
+
+    Not described here (OpenAPI cannot express it well): the device-side
+    WebSocket at /relay. Messages: command, ack, result, heartbeat. See TRD
+    section 4.
+servers:
+  - url: http://localhost:3000
+    description: Local development
+tags:
+  - name: Auth
+    description: Accounts, login, token refresh and password change.
+  - name: Pairing
+    description: Linking a laptop agent to a user's account with a one-time code.
+  - name: Devices
+    description: Listing, renaming and revoking paired devices.
+  - name: Commands
+    description: Sending commands to a device and reading their state and results.
+  - name: System
+    description: Health and operational endpoints.
+
+security:
+  - userAuth: []
+
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags: [System]
+      summary: Liveness check
+      security: []
+      responses:
+        "200":
+          description: Server is up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /auth/register:
+    post:
+      operationId: register
+      tags: [Auth]
+      summary: Create an account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /auth/login:
+    post:
+      operationId: login
+      tags: [Auth]
+      summary: Log in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /auth/refresh:
+    post:
+      operationId: refreshTokens
+      tags: [Auth]
+      summary: Exchange a refresh token for a new token pair
+      description: |
+        Refresh tokens rotate. The token sent here is invalidated and a new
+        one is returned. Reusing an old refresh token returns 401.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: New token pair
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPair"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [Auth]
+      summary: Log out (invalidate the refresh token)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "204":
+          description: Logged out
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /auth/password:
+    post:
+      operationId: changePassword
+      tags: [Auth]
+      summary: Change password (PROPOSED, covers PRD FR-A1)
+      description: Invalidates all of the user's refresh tokens.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "204":
+          description: Password changed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /pairing/code:
+    post:
+      operationId: requestPairingCode
+      tags: [Pairing]
+      summary: Laptop agent requests a one-time pairing code
+      description: |
+        Called by the laptop agent before it has any credentials. The code is
+        shown on the laptop and typed into the phone app. It expires in 10
+        minutes and can be used once. The laptop then polls
+        GET /pairing/{pairingId} to receive its device token.
+      security: []
+      responses:
+        "201":
+          description: Code issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairingCode"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /pairing/{pairingId}:
+    get:
+      operationId: getPairingStatus
+      tags: [Pairing]
+      summary: Laptop agent polls for pairing result (PROPOSED)
+      description: |
+        PROPOSED: the TRD does not say how the laptop receives its device
+        token after the phone submits the code. This endpoint fills that gap.
+        The deviceToken is returned once, on the first poll after pairing.
+      security: []
+      parameters:
+        - name: pairingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Current pairing state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairingStatus"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /devices/pair:
+    post:
+      operationId: pairDevice
+      tags: [Pairing]
+      summary: Phone submits the pairing code to link a device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PairDeviceRequest"
+      responses:
+        "201":
+          description: Device linked to the user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Code is wrong, expired or already used
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /devices:
+    get:
+      operationId: listDevices
+      tags: [Devices]
+      summary: List the user's devices
+      responses:
+        "200":
+          description: Devices belonging to the user
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Device"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /devices/{deviceId}:
+    parameters:
+      - $ref: "#/components/parameters/DeviceId"
+    patch:
+      operationId: renameDevice
+      tags: [Devices]
+      summary: Rename a device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameDeviceRequest"
+      responses:
+        "200":
+          description: Updated device
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: revokeDevice
+      tags: [Devices]
+      summary: Revoke a device
+      description: |
+        The device token stops working immediately. A revoked device can no
+        longer send or receive commands. The record is kept for the audit log.
+      responses:
+        "204":
+          description: Device revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /devices/{deviceId}/commands:
+    parameters:
+      - $ref: "#/components/parameters/DeviceId"
+    post:
+      operationId: createCommand
+      tags: [Commands]
+      summary: Send a command to a device
+      description: |
+        Writes the command to PostgreSQL (status queued) and pushes it to the
+        device's relay stream. Idempotent: repeating a request with the same
+        Idempotency-Key for the same device returns the original command
+        (200) and does not create or execute a second one.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCommandRequest"
+      responses:
+        "201":
+          description: Command created and queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Command"
+        "200":
+          description: Same Idempotency-Key seen before; original command returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Command"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Device is revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    get:
+      operationId: listDeviceCommands
+      tags: [Commands]
+      summary: Command history for a device
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/CommandStatus"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Commands, newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /commands/{commandId}:
+    get:
+      operationId: getCommand
+      tags: [Commands]
+      summary: Get one command and its current state or result
+      parameters:
+        - name: commandId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The command
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Command"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+components:
+  securitySchemes:
+    userAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: User access token (15 minutes).
+    deviceAuth:
+      type: http
+      scheme: bearer
+      description: Device token, scoped to one device. Used on the /relay WebSocket.
+
+  parameters:
+    DeviceId:
+      name: deviceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated unique key (a UUID is fine) per intended command.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque value from nextCursor of the previous page.
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Missing, invalid or expired credentials
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: Not found (also returned for resources owned by another user)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: Rate limit exceeded
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable code
+              example: validation_failed
+            message:
+              type: string
+              description: Human-readable, never contains secrets or personal data
+              example: email must be a valid email address
+            details:
+              type: object
+              additionalProperties: true
+
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 10
+          maxLength: 128
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          format: password
+        newPassword:
+          type: string
+          format: password
+          minLength: 10
+          maxLength: 128
+
+    User:
+      type: object
+      required: [id, email, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        createdAt:
+          type: string
+          format: date-time
+
+    TokenPair:
+      type: object
+      required: [accessToken, refreshToken, expiresIn]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: integer
+          description: Access token lifetime in seconds
+          example: 900
+
+    AuthResponse:
+      type: object
+      required: [user, tokens]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        tokens:
+          $ref: "#/components/schemas/TokenPair"
+
+    PairingCode:
+      type: object
+      required: [code, pairingId, expiresAt]
+      properties:
+        code:
+          type: string
+          pattern: "^[A-Z0-9]{8}$"
+          example: K7M2Q9XD
+        pairingId:
+          type: string
+          format: uuid
+          description: Used by the laptop to poll GET /pairing/{pairingId}
+        expiresAt:
+          type: string
+          format: date-time
+
+    PairingStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [pending, paired, expired]
+        deviceId:
+          type: string
+          format: uuid
+          nullable: true
+        deviceToken:
+          type: string
+          nullable: true
+          description: Present once, on the first poll after status becomes paired
+
+    PairDeviceRequest:
+      type: object
+      required: [code, name]
+      properties:
+        code:
+          type: string
+          pattern: "^[A-Z0-9]{8}$"
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          example: Elisha's laptop
+
+    RenameDeviceRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+
+    Device:
+      type: object
+      required: [id, name, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          type: string
+          enum: [online, offline, revoked]
+        lastSeenAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    CommandType:
+      type: string
+      description: Maps to the Indexer methods in the agent UML
+      enum: [scan, pause, resume, delete_index]
+
+    CommandStatus:
+      type: string
+      enum: [queued, delivered, acknowledged, succeeded, failed, expired]
+
+    CreateCommandRequest:
+      type: object
+      required: [type]
+      properties:
+        type:
+          $ref: "#/components/schemas/CommandType"
+        params:
+          type: object
+          description: |
+            Metadata only. Never file names, paths or content.
+            For scan, a folderPolicyId may be given.
+          properties:
+            folderPolicyId:
+              type: string
+              format: uuid
+
+    Command:
+      type: object
+      required: [id, deviceId, type, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        deviceId:
+          type: string
+          format: uuid
+        type:
+          $ref: "#/components/schemas/CommandType"
+        status:
+          $ref: "#/components/schemas/CommandStatus"
+        createdAt:
+          type: string
+          format: date-time
+        deliveredAt:
+          type: string
+          format: date-time
+          nullable: true
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        error:
+          type: string
+          nullable: true
+          description: Short error message from the device when status is failed
+
+    CommandList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Command"
+        nextCursor:
+          type: string
+          nullable: true
