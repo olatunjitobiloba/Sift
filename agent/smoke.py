@@ -1,4 +1,5 @@
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -40,16 +41,25 @@ if not _is_sift_agent(URL):
         )
 
 d = tempfile.mkdtemp()
-with open(os.path.join(d, "n.txt"), "w", encoding="utf-8") as f:
-    f.write("smoketest keyword")
+try:
+    with open(os.path.join(d, "n.txt"), "w", encoding="utf-8") as f:
+        f.write("smoketest keyword")
 
-httpx.post(f"{URL}/folders", json={"path": d}, headers=H)
-assert httpx.post(f"{URL}/scan", headers=H).status_code in (202, 409)
-for _ in range(100):
-    if not httpx.get(f"{URL}/scan/status", headers=H).json()["running"]:
-        break
-    time.sleep(0.1)
+    httpx.post(f"{URL}/folders", json={"path": d}, headers=H)
+    assert httpx.post(f"{URL}/scan", headers=H).status_code in (202, 409)
+    for _ in range(100):
+        if not httpx.get(f"{URL}/scan/status", headers=H).json()["running"]:
+            break
+        time.sleep(0.1)
+    else:
+        raise AssertionError("scan did not finish within 10 seconds")
 
-hits = httpx.get(f"{URL}/search", params={"q": "smoketest"}, headers=H).json()
-assert hits, "search returned nothing"
-print("smoke OK")
+    hits = httpx.get(f"{URL}/search", params={"q": "smoketest"}, headers=H).json()
+    assert hits, "search returned nothing"
+    print("smoke OK")
+finally:
+    try:
+        httpx.request("DELETE", f"{URL}/folders", json={"path": d}, headers=H, timeout=5.0)
+    except Exception:
+        pass
+    shutil.rmtree(d, ignore_errors=True)
