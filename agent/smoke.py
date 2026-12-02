@@ -51,6 +51,8 @@ try:
         if not httpx.get(f"{URL}/scan/status", headers=H).json()["running"]:
             break
         time.sleep(0.1)
+    else:
+        raise AssertionError("scan did not finish within 10 seconds")
 
     hits = httpx.get(f"{URL}/search", params={"q": "smoketest"}, headers=H).json()
     assert hits, "search returned nothing"
