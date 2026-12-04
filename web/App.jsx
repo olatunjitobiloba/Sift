@@ -214,7 +214,13 @@ function App() {
   }
 
   const handleBrowseFolder = async () => {
-    if (window.pywebview?.api?.pick_folder) {
+    if (window.siftDesktop?.pickFolder) {
+      const chosen = await window.siftDesktop.pickFolder()
+      if (chosen) {
+        setFolderInput(chosen)
+        await handleAddFolderAndScan(chosen)
+      }
+    } else if (window.pywebview?.api?.pick_folder) {
       const chosen = await window.pywebview.api.pick_folder()
       if (chosen) {
         setFolderInput(chosen)
@@ -763,7 +769,7 @@ function App() {
               fontSize: '13px',
             }}
           />
-          {typeof window !== 'undefined' && window.pywebview?.api?.pick_folder && (
+          {typeof window !== 'undefined' && (window.siftDesktop?.pickFolder || window.pywebview?.api?.pick_folder) && (
             <button className="filter-button" onClick={handleBrowseFolder} disabled={scanBusy}>
               <FolderOpen size={16} /> Browse
             </button>
