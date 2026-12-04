@@ -272,6 +272,28 @@ def _filter_clauses(ext: str, folder: str):
     return clauses, args
 
 
+STOPWORDS = {
+    "a", "about", "am", "an", "and", "are", "as", "at", "be", "can", "contains",
+    "did", "do", "find", "for", "from", "had", "has", "have", "how", "i", "in",
+    "is", "it", "looking", "me", "my", "of", "on", "or", "our", "save", "saved",
+    "show", "that", "the", "this", "to", "was", "we", "what", "when", "where",
+    "which", "who", "why", "with", "you", "your",
+}
+
+
+def _fts_query(q: str):
+    """Build a safe OR FTS5 query after stripping filler words."""
+    raw = []
+    for word in q.split():
+        parts = [p.lower() for p in re.split(r"[^A-Za-z0-9]+", word) if p]
+        term = " ".join(parts)
+        if term and term not in raw:
+            raw.append(term)
+    meaningful = [t for t in raw if t not in STOPWORDS]
+    chosen = (meaningful or raw)[:16]
+    return " OR ".join(f'"{t}"' for t in chosen), chosen
+
+
 @app.get("/search", dependencies=auth)
 def search(q: str, limit: int = 10, ext: str = "", folder: str = "", mode: str = "keyword"):
     limit = max(1, min(limit, 50))
@@ -294,18 +316,36 @@ def search(q: str, limit: int = 10, ext: str = "", folder: str = "", mode: str =
         )
         return [{"file": p, "snippet": t[:160], "score": round(s, 4)} for p, t, s in results]
 
-    # quote each word so user text cannot break FTS5 syntax
-    terms = [t.replace('"', "") for t in q.split() if t.strip('"')]
-    if not terms:
+    match, chosen = _fts_query(q)
+    if not chosen:
         return []
-    match = " ".join(f'"{t}"' for t in terms)
-    sql = ("SELECT path, snippet(chunks, 1, '[', ']', '...', 12), bm25(chunks) "
+    sql = ("SELECT path, text, snippet(chunks, 1, '[', ']', '...', 12), bm25(chunks) "
            "FROM chunks WHERE chunks MATCH ?")
     args = [match]
     if clauses:
         sql += " AND " + " AND ".join(clauses)
         args.extend(filter_args)
     sql += " ORDER BY bm25(chunks)"
+
+    if len(chosen) > 1:
+        cap = max(limit * 20, 200)
+        with db() as c:
+            rows = c.execute(f"{sql} LIMIT ?", args + [cap]).fetchall()
+        scored = []
+        for path, text, snip, score in rows:
+            hay = ((text or "") + " " + Path(path).name).lower()
+            hits = sum(1 for t in chosen if t in hay)
+            scored.append((hits, score, path, snip))
+        scored.sort(key=lambda x: (-x[0], x[1]))
+        out, seen = [], set()
+        for _, score, path, snip in scored:
+            if path in seen:
+                continue
+            seen.add(path)
+            out.append({"file": path, "snippet": snip, "score": -score})
+            if len(out) == limit:
+                break
+        return out
 
     batch = max(limit * 5, 50)
     out, seen, offset = [], set(), 0
@@ -314,7 +354,7 @@ def search(q: str, limit: int = 10, ext: str = "", folder: str = "", mode: str =
             rows = c.execute(f"{sql} LIMIT ? OFFSET ?", args + [batch, offset]).fetchall()
             if not rows:
                 break
-            for path, snip, score in rows:
+            for path, _text, snip, score in rows:
                 if path in seen:
                     continue
                 seen.add(path)

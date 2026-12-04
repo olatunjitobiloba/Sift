@@ -277,3 +277,21 @@ def test_keyword_dedupe_across_many_chunks():
     assert {os.path.basename(h["file"]) for h in hits} == {"big.txt", "small.txt"}
 
 
+def test_natural_language_query_matches_transcript():
+    d = tempfile.mkdtemp()
+    with open(os.path.join(d, "academic_transcript.txt"), "w", encoding="utf-8") as f:
+        f.write("Covenant University Official Record\nStudent: Olatunji\nCGPA: 4.86")
+    with open(os.path.join(d, "other_note.txt"), "w", encoding="utf-8") as f:
+        f.write("General course transcript overview without GPA.")
+    client.post("/folders", json={"path": d}, headers=H)
+    client.post("/scan", headers=H)
+    wait_scan()
+    hits = client.get(
+        "/search",
+        params={"q": "i am looking for my transcript that contains my cgpa that is 4.86", "folder": d},
+        headers=H,
+    ).json()
+    assert len(hits) >= 1
+    assert os.path.basename(hits[0]["file"]) == "academic_transcript.txt"
+
+
