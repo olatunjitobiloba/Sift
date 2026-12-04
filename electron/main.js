@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, session } = require('electron')
 const { spawn, execFileSync } = require('child_process')
 const fs = require('fs')
 const http = require('http')
@@ -139,6 +139,12 @@ ipcMain.handle('sift:pick-folder', async () => {
 
 app.whenReady().then(async () => {
   try {
+    session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+      const origin = webContents.getURL()
+      const allowed = permission === 'media' && /^http:\/\/(127\.0\.0\.1|localhost):(5173|5174)\b/.test(origin)
+      callback(allowed)
+    })
+
     const distDir = getWebDistDir()
     if (!fs.existsSync(path.join(distDir, 'index.html'))) {
       throw new Error(`Missing built frontend at ${distDir}. Run 'npm run build' in web/ first.`)

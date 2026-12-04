@@ -11,7 +11,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from contextlib import contextmanager
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel
@@ -94,6 +94,12 @@ class Folder(BaseModel):
 
 class Pattern(BaseModel):
     pattern: str
+
+
+class VoiceAskRequest(BaseModel):
+    q: str
+    history: list[dict] = []
+    limit: int = 5
 
 
 def chunk(text: str, size: int = 800):
@@ -431,6 +437,33 @@ def open_file(f: Folder):
     else:
         subprocess.Popen(["xdg-open", p])
     return {"opened": p}
+
+
+@app.post("/voice/transcribe", dependencies=auth)
+async def voice_transcribe(request: Request):
+    from voice import transcribe_audio_bytes
+
+    ctype = (request.headers.get("content-type") or "").lower()
+    suffix = ".wav" if "wav" in ctype else ".ogg" if "ogg" in ctype else ".webm"
+    audio = await request.body()
+    try:
+        text = transcribe_audio_bytes(audio, suffix=suffix)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=501, detail=str(exc))
+    return {"text": text}
+
+
+@app.post("/voice/ask", dependencies=auth)
+def voice_ask(req: VoiceAskRequest):
+    from voice import resolve_followup_query, build_grounded_answer
+
+    resolved = resolve_followup_query(req.q, req.history, STOPWORDS)
+    hits = search(q=resolved, limit=req.limit)
+    result = build_grounded_answer(hits)
+    result["resolved_query"] = resolved
+    return result
 
 
 @app.get("/status", dependencies=auth)
