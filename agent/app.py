@@ -11,7 +11,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from contextlib import contextmanager
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel
@@ -22,7 +22,22 @@ HOME.mkdir(parents=True, exist_ok=True)
 DB_PATH = HOME / "index.db"
 TOKEN_PATH = HOME / "token"
 TEXT_EXT = {".txt", ".md", ".pdf", ".docx"}
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv"}
+SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    "windows",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "$recycle.bin",
+    "system volume information",
+    "recovery",
+    "perflogs",
+    "appdata",
+    "onedrivetemp",
+}
 
 SCAN = {
     "running": False,
@@ -94,6 +109,12 @@ class Folder(BaseModel):
 
 class Pattern(BaseModel):
     pattern: str
+
+
+class VoiceAskRequest(BaseModel):
+    q: str
+    history: list[dict] = []
+    limit: int = 5
 
 
 def chunk(text: str, size: int = 800):
@@ -209,21 +230,32 @@ def do_scan():
             folders = [r[0] for r in c.execute("SELECT path FROM folders")]
             pats = [r[0] for r in c.execute("SELECT pattern FROM excludes")]
             files = []
+            aborted = False
             for folder in folders:
+                if is_paused(c):
+                    aborted = True
+                    break
                 folder_path = Path(folder)
                 if not folder_path.exists():
                     continue
-                for fp in folder_path.rglob("*"):
-                    if (
-                        fp.suffix.lower() in TEXT_EXT
-                        and fp.is_file()
-                        and not any(p in SKIP_DIRS for p in fp.parts)
-                        and not excluded(fp, pats)
-                    ):
-                        files.append(fp)
+                for root, dirnames, filenames in os.walk(str(folder_path), topdown=True, onerror=lambda _e: None):
+                    if is_paused(c):
+                        aborted = True
+                        break
+                    dirnames[:] = [
+                        d for d in dirnames
+                        if d.lower() not in SKIP_DIRS and not d.startswith(".")
+                    ]
+                    for fname in filenames:
+                        fp = Path(root) / fname
+                        if fp.suffix.lower() in TEXT_EXT and not excluded(fp, pats):
+                            files.append(fp)
+                if aborted:
+                    break
             SCAN.update(total=len(files), done=0, indexed=0, unchanged=0, failed=0, removed=0)
             for fp in files:
                 if is_paused(c):
+                    aborted = True
                     break
                 SCAN["done"] += 1
                 try:
@@ -243,12 +275,13 @@ def do_scan():
                 SCAN["indexed"] += 1
                 c.commit()
 
-            keep = {str(f) for f in files}
-            for (p,) in c.execute("SELECT path FROM files").fetchall():
-                if p not in keep:
-                    c.execute("DELETE FROM chunks WHERE path=?", (p,))
-                    c.execute("DELETE FROM files WHERE path=?", (p,))
-                    SCAN["removed"] += 1
+            if not aborted:
+                keep = {str(f) for f in files}
+                for (p,) in c.execute("SELECT path FROM files").fetchall():
+                    if p not in keep:
+                        c.execute("DELETE FROM chunks WHERE path=?", (p,))
+                        c.execute("DELETE FROM files WHERE path=?", (p,))
+                        SCAN["removed"] += 1
 
             roots = [r[0] + os.sep for r in c.execute("SELECT path FROM folders")]
             for (p,) in c.execute("SELECT path FROM files").fetchall():
@@ -431,6 +464,33 @@ def open_file(f: Folder):
     else:
         subprocess.Popen(["xdg-open", p])
     return {"opened": p}
+
+
+@app.post("/voice/transcribe", dependencies=auth)
+async def voice_transcribe(request: Request):
+    from voice import transcribe_audio_bytes
+
+    ctype = (request.headers.get("content-type") or "").lower()
+    suffix = ".wav" if "wav" in ctype else ".ogg" if "ogg" in ctype else ".webm"
+    audio = await request.body()
+    try:
+        text = transcribe_audio_bytes(audio, suffix=suffix)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=501, detail=str(exc))
+    return {"text": text}
+
+
+@app.post("/voice/ask", dependencies=auth)
+def voice_ask(req: VoiceAskRequest):
+    from voice import resolve_followup_query, build_grounded_answer
+
+    resolved = resolve_followup_query(req.q, req.history, STOPWORDS)
+    hits = search(q=resolved, limit=req.limit)
+    result = build_grounded_answer(hits)
+    result["resolved_query"] = resolved
+    return result
 
 
 @app.get("/status", dependencies=auth)

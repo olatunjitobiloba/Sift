@@ -1,12 +1,12 @@
 
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   LayoutDashboard, FolderOpen, Search, Settings, ShieldCheck, Sparkles,
   Clock3, Star, Trash2, Plus,
   ChevronRight, ChevronDown, HardDrive, ScanSearch, ArrowUpRight, Menu,
   X, SlidersHorizontal, Activity, LockKeyhole, CheckCircle2, CircleHelp,
-  Files
+  Files, Mic, Square, Volume2, VolumeX
 } from 'lucide-react'
 import './App.css'
 
@@ -27,6 +27,11 @@ function App() {
   const [chunkCount, setChunkCount] = useState(0)
   const [scanBusy, setScanBusy] = useState(false)
   const [scanMessage, setScanMessage] = useState('')
+  const [recording, setRecording] = useState(false)
+  const [voiceBusy, setVoiceBusy] = useState(false)
+  const [speakReplies, setSpeakReplies] = useState(true)
+  const [conversation, setConversation] = useState([])
+  const mediaRecorderRef = useRef(null)
 
   const menuItems = [
     { name: 'Overview', icon: LayoutDashboard },
@@ -162,7 +167,7 @@ function App() {
         )
         break
       }
-      setScanMessage(`Scanning files: ${st.done}/${st.total}...`)
+      setScanMessage(st.total > 0 ? `Scanning files: ${st.done}/${st.total}...` : 'Discovering files...')
     }
     if (!finished) {
       setScanMessage('Scan is still running in the background. Click Refresh to check progress.')
@@ -214,7 +219,13 @@ function App() {
   }
 
   const handleBrowseFolder = async () => {
-    if (window.pywebview?.api?.pick_folder) {
+    if (window.siftDesktop?.pickFolder) {
+      const chosen = await window.siftDesktop.pickFolder()
+      if (chosen) {
+        setFolderInput(chosen)
+        await handleAddFolderAndScan(chosen)
+      }
+    } else if (window.pywebview?.api?.pick_folder) {
       const chosen = await window.pywebview.api.pick_folder()
       if (chosen) {
         setFolderInput(chosen)
@@ -253,14 +264,12 @@ function App() {
   }
 
   const handleTogglePause = async () => {
-    setScanBusy(true)
     const { res } = await agentFetch(paused ? '/resume' : '/pause', { method: 'POST' })
     if (res?.ok) {
       const data = await res.json()
       setPaused(Boolean(data.paused))
       setScanMessage(data.paused ? 'Indexing paused.' : 'Indexing resumed.')
     }
-    setScanBusy(false)
   }
 
   const handleDeleteIndex = async () => {
@@ -274,16 +283,28 @@ function App() {
     setScanBusy(false)
   }
 
-  const handleSearch = async () => {
-    const q = search.trim()
+  const speakAnswer = (text) => {
+    if (!speakReplies || typeof window === 'undefined' || !('speechSynthesis' in window) || !text) {
+      return
+    }
+    window.speechSynthesis.cancel()
+    const utter = new SpeechSynthesisUtterance(text)
+    window.speechSynthesis.speak(utter)
+  }
+
+  const askConversational = async (questionText, { spoken = false } = {}) => {
+    const q = (questionText ?? search).trim()
     if (!q) return
     setActivePage('Search')
     setLoading(true)
     setSearchError('')
     setResults(null)
-    const { res, activePort, preferredPort } = await agentFetch(
-      `/search?q=${encodeURIComponent(q)}&limit=10`
-    )
+    const historyPayload = conversation.slice(-6).map((t) => ({ role: t.role, text: t.text }))
+    const { res, activePort, preferredPort } = await agentFetch('/voice/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ q, history: historyPayload, limit: 10 }),
+    })
 
     if (!res) {
       setSearchError(`Could not reach Sift agent on 127.0.0.1:${preferredPort}. Start the agent first.`)
@@ -302,11 +323,83 @@ function App() {
     }
     try {
       const data = await res.json()
-      setResults(Array.isArray(data) ? data : data.results ?? [])
+      const sources = Array.isArray(data.sources) ? data.sources : []
+      setResults(sources)
+      setConversation((prev) => [
+        ...prev,
+        { role: 'user', text: q },
+        { role: 'assistant', text: data.answer || '', grounded: Boolean(data.grounded) },
+      ])
+      setSearch('')
+      if (spoken || speakReplies) {
+        speakAnswer(data.answer || '')
+      }
     } catch {
       setSearchError(`Invalid JSON response from 127.0.0.1:${activePort}.`)
     }
     setLoading(false)
+  }
+
+  const handleSearch = async () => {
+    await askConversational(search)
+  }
+
+  const handleToggleMic = async () => {
+    if (recording && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop()
+      setRecording(false)
+      return
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setSearchError('Microphone recording is not supported in this window.')
+      return
+    }
+    setSearchError('')
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : ''
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream)
+      const chunks = []
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data)
+      }
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop())
+        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })
+        setVoiceBusy(true)
+        let spokenText
+        try {
+          const { res } = await agentFetch('/voice/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': blob.type || 'audio/webm' },
+            body: blob,
+          })
+          if (!res || !res.ok) {
+            const err = res ? await res.json().catch(() => ({})) : {}
+            setSearchError(err.detail || 'Could not transcribe audio. Install agent/requirements-voice.txt.')
+            return
+          }
+          const data = await res.json()
+          spokenText = (data.text || '').trim()
+        } catch {
+          setSearchError('Could not reach local agent to transcribe audio.')
+          return
+        } finally {
+          setVoiceBusy(false)
+        }
+        if (!spokenText) {
+          setSearchError('Did not hear any speech. Try again.')
+          return
+        }
+        setSearch(spokenText)
+        await askConversational(spokenText, { spoken: true })
+      }
+      mediaRecorderRef.current = recorder
+      recorder.start()
+      setRecording(true)
+    } catch {
+      setSearchError('Microphone permission denied or unavailable.')
+    }
   }
 
  const navigate = (page) => {
@@ -348,10 +441,37 @@ function App() {
           rows={2}
         />
         <div className="ai-input-bottom">
-          <span><LockKeyhole size={13} /> Your files stay on your device</span>
-          <button className="ai-submit" onClick={handleSearch}>
-            Ask Sift <ArrowUpRight size={16} />
-          </button>
+          <span>
+            <LockKeyhole size={13} />{' '}
+            {recording ? 'Listening... click Stop when done' : voiceBusy ? 'Transcribing locally...' : 'Your files stay on your device'}
+          </span>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button
+              type="button"
+              className="filter-button"
+              title={speakReplies ? 'Mute spoken answers' : 'Enable spoken answers'}
+              onClick={() => {
+                const next = !speakReplies
+                setSpeakReplies(next)
+                if (!next && 'speechSynthesis' in window) window.speechSynthesis.cancel()
+              }}
+            >
+              {speakReplies ? <Volume2 size={15} /> : <VolumeX size={15} />}
+            </button>
+            <button
+              type="button"
+              className="filter-button"
+              onClick={handleToggleMic}
+              disabled={voiceBusy || loading}
+              style={recording ? { borderColor: '#F28B82', color: '#F28B82' } : undefined}
+            >
+              {recording ? <Square size={15} /> : <Mic size={15} />}
+              {recording ? 'Stop' : 'Speak'}
+            </button>
+            <button className="ai-submit" onClick={handleSearch} disabled={loading || voiceBusy}>
+              Ask Sift <ArrowUpRight size={16} />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -397,6 +517,48 @@ function App() {
       </section>
 
       {renderSearch()}
+      {conversation.length > 0 && (
+        <div
+          style={{
+            background: '#151B18',
+            border: '1px solid #303B35',
+            borderRadius: '13px',
+            padding: '0.9rem 1.25rem',
+            marginBottom: '1rem',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+            <strong style={{ fontSize: '0.85rem', color: '#8CCEB0' }}>Conversation</strong>
+            <button
+              className="text-button"
+              style={{ fontSize: '0.78rem' }}
+              onClick={() => {
+                setConversation([])
+                if ('speechSynthesis' in window) window.speechSynthesis.cancel()
+              }}
+            >
+              New conversation
+            </button>
+          </div>
+          {conversation.map((turn, idx) => (
+            <div
+              key={idx}
+              style={{
+                padding: '0.45rem 0',
+                borderTop: idx > 0 ? '1px solid #26302B' : 'none',
+                color: turn.role === 'user' ? '#F5F4EF' : '#C2CDC5',
+                fontSize: '0.86rem',
+                lineHeight: 1.5,
+              }}
+            >
+              <strong style={{ color: turn.role === 'user' ? '#8BD7B7' : '#A7B0AA', marginRight: '6px' }}>
+                {turn.role === 'user' ? 'You:' : 'Sift:'}
+              </strong>
+              {turn.text}
+            </div>
+          ))}
+        </div>
+      )}
 
       <section className="stats-grid">
         <div className="stat-card">
@@ -525,6 +687,48 @@ function App() {
         <p>Ask questions in everyday language. Sift helps you find information across your indexed files.</p>
       </div>
       {renderSearch()}
+      {conversation.length > 0 && (
+        <div
+          style={{
+            background: '#151B18',
+            border: '1px solid #303B35',
+            borderRadius: '13px',
+            padding: '0.9rem 1.25rem',
+            marginBottom: '1rem',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+            <strong style={{ fontSize: '0.85rem', color: '#8CCEB0' }}>Conversation</strong>
+            <button
+              className="text-button"
+              style={{ fontSize: '0.78rem' }}
+              onClick={() => {
+                setConversation([])
+                if ('speechSynthesis' in window) window.speechSynthesis.cancel()
+              }}
+            >
+              New conversation
+            </button>
+          </div>
+          {conversation.map((turn, idx) => (
+            <div
+              key={idx}
+              style={{
+                padding: '0.45rem 0',
+                borderTop: idx > 0 ? '1px solid #26302B' : 'none',
+                color: turn.role === 'user' ? '#F5F4EF' : '#C2CDC5',
+                fontSize: '0.86rem',
+                lineHeight: 1.5,
+              }}
+            >
+              <strong style={{ color: turn.role === 'user' ? '#8BD7B7' : '#A7B0AA', marginRight: '6px' }}>
+                {turn.role === 'user' ? 'You:' : 'Sift:'}
+              </strong>
+              {turn.text}
+            </div>
+          ))}
+        </div>
+      )}
       {loading && <p style={{ padding: '1rem', color: '#A7B0AA' }}>Searching local index...</p>}
       {searchError && (
         <div
@@ -763,7 +967,7 @@ function App() {
               fontSize: '13px',
             }}
           />
-          {typeof window !== 'undefined' && window.pywebview?.api?.pick_folder && (
+          {typeof window !== 'undefined' && (window.siftDesktop?.pickFolder || window.pywebview?.api?.pick_folder) && (
             <button className="filter-button" onClick={handleBrowseFolder} disabled={scanBusy}>
               <FolderOpen size={16} /> Browse
             </button>
@@ -781,7 +985,7 @@ function App() {
           <button className="filter-button" onClick={handleTriggerScan} disabled={scanBusy}>
             <ScanSearch size={16} /> Scan now
           </button>
-          <button className="filter-button" onClick={handleTogglePause} disabled={scanBusy}>
+          <button className="filter-button" onClick={handleTogglePause}>
             <Activity size={16} /> {paused ? 'Resume indexing' : 'Pause indexing'}
           </button>
         </div>
