@@ -86,12 +86,18 @@ def main():
     token_file = sift_home / "token"
     token = token_file.read_text(encoding="utf-8").strip() if token_file.exists() else ""
 
+    class DesktopApi:
+        def pick_folder(self) -> str:
+            res = window.create_file_dialog(webview.FileDialog.FOLDER)
+            return res[0] if res else ""
+
     window = webview.create_window(
         "Sift",
         "http://127.0.0.1:5173",
         width=1240,
         height=820,
         min_size=(960, 640),
+        js_api=DesktopApi(),
     )
 
     def inject_credentials():
