@@ -277,3 +277,66 @@ def test_keyword_dedupe_across_many_chunks():
     assert {os.path.basename(h["file"]) for h in hits} == {"big.txt", "small.txt"}
 
 
+def test_natural_language_query_matches_transcript():
+    d = tempfile.mkdtemp()
+    with open(os.path.join(d, "academic_transcript.txt"), "w", encoding="utf-8") as f:
+        f.write("Covenant University Official Record\nStudent: Olatunji\nCGPA: 4.86")
+    with open(os.path.join(d, "other_note.txt"), "w", encoding="utf-8") as f:
+        f.write("General course transcript overview without GPA.")
+    client.post("/folders", json={"path": d}, headers=H)
+    client.post("/scan", headers=H)
+    wait_scan()
+    hits = client.get(
+        "/search",
+        params={"q": "i am looking for my transcript that contains my cgpa that is 4.86", "folder": d},
+        headers=H,
+    ).json()
+    assert len(hits) >= 1
+    assert os.path.basename(hits[0]["file"]) == "academic_transcript.txt"
+
+
+def test_filename_fallback_finds_empty_pdf():
+    d = tempfile.mkdtemp()
+    # Empty/corrupt PDF where text extraction yields ""
+    with open(os.path.join(d, "academic_transcript_486.pdf"), "wb") as f:
+        f.write(b"%PDF-1.4\n%empty-scan\n")
+    client.post("/folders", json={"path": d}, headers=H)
+    client.post("/scan", headers=H)
+    wait_scan()
+    hits = client.get("/search", params={"q": "transcript", "folder": d}, headers=H).json()
+    assert len(hits) == 1
+    assert os.path.basename(hits[0]["file"]) == "academic_transcript_486.pdf"
+    assert hits[0].get("reasons")
+
+
+def test_docx_extraction():
+    import zipfile
+
+    d = tempfile.mkdtemp()
+    docx_path = os.path.join(d, "receipt.docx")
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body><w:p><w:r><w:t>Wireless headphones receipt 45000 NGN</w:t></w:r></w:p></w:body>"
+        "</w:document>"
+    )
+    with zipfile.ZipFile(docx_path, "w") as zf:
+        zf.writestr("word/document.xml", xml)
+    client.post("/folders", json={"path": d}, headers=H)
+    client.post("/scan", headers=H)
+    wait_scan()
+    hits = client.get("/search", params={"q": "receipt for my headphones", "folder": d}, headers=H).json()
+    assert len(hits) == 1
+    assert os.path.basename(hits[0]["file"]) == "receipt.docx"
+
+
+def test_open_file_rejects_unindexed_path():
+    res = client.post("/open", json={"path": "C:/not/indexed/secret.txt"}, headers=H)
+    assert res.status_code == 404
+
+
+def test_open_requires_token():
+    res = client.post("/open", json={"path": "C:/not/indexed/secret.txt"})
+    assert res.status_code == 401
+
+
