@@ -1,10 +1,14 @@
 import os
 import re
+import sys
 import fnmatch
 import sqlite3
 import hashlib
 import secrets
+import subprocess
 import threading
+import zipfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from contextlib import contextmanager
 from fastapi import FastAPI, HTTPException, Depends
@@ -17,7 +21,7 @@ HOME = Path(os.environ.get("SIFT_HOME", Path.home() / ".sift"))
 HOME.mkdir(parents=True, exist_ok=True)
 DB_PATH = HOME / "index.db"
 TOKEN_PATH = HOME / "token"
-TEXT_EXT = {".txt", ".md", ".pdf"}
+TEXT_EXT = {".txt", ".md", ".pdf", ".docx"}
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv"}
 
 SCAN = {
@@ -105,9 +109,27 @@ def chunk(text: str, size: int = 800):
 
 
 def extract(fp: Path) -> str:
-    if fp.suffix.lower() == ".pdf":
-        reader = PdfReader(str(fp))
-        return "\n\n".join((p.extract_text() or "") for p in reader.pages)
+    ext = fp.suffix.lower()
+    if ext == ".pdf":
+        try:
+            reader = PdfReader(str(fp))
+            return "\n\n".join((p.extract_text() or "") for p in reader.pages)
+        except Exception:
+            return ""
+    if ext == ".docx":
+        try:
+            with zipfile.ZipFile(str(fp)) as zf:
+                xml_bytes = zf.read("word/document.xml")
+            root = ET.fromstring(xml_bytes)
+            ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+            paras = []
+            for p in root.iter(f"{ns}p"):
+                txt = "".join(t.text or "" for t in p.iter(f"{ns}t"))
+                if txt.strip():
+                    paras.append(txt.strip())
+            return "\n\n".join(paras)
+        except Exception:
+            return ""
     return fp.read_text(encoding="utf-8", errors="ignore")
 
 
@@ -327,6 +349,13 @@ def search(q: str, limit: int = 10, ext: str = "", folder: str = "", mode: str =
         args.extend(filter_args)
     sql += " ORDER BY bm25(chunks)"
 
+    def _reasons(text: str, path: str) -> list[str]:
+        low_text = (text or "").lower()
+        low_name = Path(path).name.lower()
+        out_r = [f'Mentions "{t}"' for t in chosen if t in low_text]
+        out_r += [f'Filename matches "{t}"' for t in chosen if t in low_name]
+        return out_r
+
     if len(chosen) > 1:
         cap = max(limit * 20, 200)
         with db() as c:
@@ -335,36 +364,73 @@ def search(q: str, limit: int = 10, ext: str = "", folder: str = "", mode: str =
         for path, text, snip, score in rows:
             hay = ((text or "") + " " + Path(path).name).lower()
             hits = sum(1 for t in chosen if t in hay)
-            scored.append((hits, score, path, snip))
+            scored.append((hits, score, path, text, snip))
         scored.sort(key=lambda x: (-x[0], x[1]))
         out, seen = [], set()
-        for _, score, path, snip in scored:
+        for _, score, path, text, snip in scored:
             if path in seen:
                 continue
             seen.add(path)
-            out.append({"file": path, "snippet": snip, "score": -score})
+            out.append({"file": path, "snippet": snip, "score": -score, "reasons": _reasons(text, path)})
             if len(out) == limit:
                 break
-        return out
+    else:
+        batch = max(limit * 5, 50)
+        out, seen, offset = [], set(), 0
+        with db() as c:
+            while len(out) < limit:
+                rows = c.execute(f"{sql} LIMIT ? OFFSET ?", args + [batch, offset]).fetchall()
+                if not rows:
+                    break
+                for path, text, snip, score in rows:
+                    if path in seen:
+                        continue
+                    seen.add(path)
+                    out.append({"file": path, "snippet": snip, "score": -score, "reasons": _reasons(text, path)})
+                    if len(out) == limit:
+                        break
+                if len(rows) < batch:
+                    break
+                offset += batch
 
-    batch = max(limit * 5, 50)
-    out, seen, offset = [], set(), 0
-    with db() as c:
-        while len(out) < limit:
-            rows = c.execute(f"{sql} LIMIT ? OFFSET ?", args + [batch, offset]).fetchall()
-            if not rows:
-                break
-            for path, _text, snip, score in rows:
+    if len(out) < limit:
+        name_clauses = ["instr(lower(path), ?) > 0" for _ in chosen]
+        fsql = f"SELECT path FROM files WHERE ({' OR '.join(name_clauses)})"
+        fargs = list(chosen)
+        if clauses:
+            fsql += " AND " + " AND ".join(clauses)
+            fargs.extend(filter_args)
+        fsql += " LIMIT ?"
+        fargs.append(max(limit * 5, 50))
+        with db() as c:
+            for (path,) in c.execute(fsql, fargs).fetchall():
                 if path in seen:
                     continue
+                low_name = Path(path).name.lower()
+                matched = [f'Filename matches "{t}"' for t in chosen if t in low_name]
+                if not matched:
+                    continue
                 seen.add(path)
-                out.append({"file": path, "snippet": snip, "score": -score})
+                out.append({"file": path, "snippet": "", "score": float(len(matched)), "reasons": matched})
                 if len(out) == limit:
                     break
-            if len(rows) < batch:
-                break
-            offset += batch
     return out
+
+
+@app.post("/open", dependencies=auth)
+def open_file(f: Folder):
+    p = str(Path(f.path).expanduser().resolve())
+    with db() as c:
+        row = c.execute("SELECT 1 FROM files WHERE path=?", (p,)).fetchone()
+    if not row or not Path(p).is_file():
+        raise HTTPException(status_code=404, detail="Indexed file not found")
+    if sys.platform.startswith("win"):
+        os.startfile(p)
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", p])
+    else:
+        subprocess.Popen(["xdg-open", p])
+    return {"opened": p}
 
 
 @app.get("/status", dependencies=auth)

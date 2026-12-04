@@ -1,6 +1,6 @@
 
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   LayoutDashboard, FolderOpen, Search, Settings, ShieldCheck, Sparkles,
   Clock3, Star, Trash2, Plus,
@@ -24,6 +24,7 @@ function App() {
   const [folderInput, setFolderInput] = useState('')
   const [fileFilter, setFileFilter] = useState('')
   const [paused, setPaused] = useState(false)
+  const [chunkCount, setChunkCount] = useState(0)
   const [scanBusy, setScanBusy] = useState(false)
   const [scanMessage, setScanMessage] = useState('')
 
@@ -120,8 +121,31 @@ function App() {
     if (stRes.res?.ok) {
       const st = await stRes.res.json()
       setPaused(Boolean(st.paused))
+      setChunkCount(Number(st.chunks || 0))
     }
     return fRes
+  }
+
+  useEffect(() => {
+    let active = true
+    Promise.resolve().then(() => {
+      if (active) refreshLibrary()
+    })
+    return () => {
+      active = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const handleOpenFile = async (filePath) => {
+    const { res } = await agentFetch('/open', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: filePath }),
+    })
+    if (!res?.ok) {
+      setSearchError('Could not open file from disk.')
+    }
   }
 
   const pollScanUntilDone = async () => {
@@ -361,7 +385,7 @@ function App() {
           </div>
           <div>
             <strong>Workspace status</strong>
-            <span><i className="online-dot" /> Ready to discover</span>
+            <span><i className="online-dot" /> {paused ? 'Indexing paused' : 'Ready to discover'}</span>
           </div>
         </div>
       </section>
@@ -374,9 +398,11 @@ function App() {
             <span>Indexed files</span>
             <div className="stat-icon teal"><Files size={19} /></div>
           </div>
-          <h2>0</h2>
+          <h2>{indexedFiles.length}</h2>
           <p>Files in your local index</p>
-          <span className="stat-foot">Waiting for your first scan</span>
+          <span className="stat-foot">
+            {indexedFiles.length > 0 ? 'Searchable locally right now' : 'Waiting for your first scan'}
+          </span>
         </div>
 
         <div className="stat-card">
@@ -384,19 +410,21 @@ function App() {
             <span>Scanned folders</span>
             <div className="stat-icon yellow"><FolderOpen size={19} /></div>
           </div>
-          <h2>0</h2>
+          <h2>{folders.length}</h2>
           <p>Folders connected to Sift</p>
-          <span className="stat-foot">No folders configured yet</span>
+          <span className="stat-foot">
+            {folders.length > 0 ? 'Opt-in folders watched' : 'No folders configured yet'}
+          </span>
         </div>
 
         <div className="stat-card">
           <div className="stat-top">
-            <span>Storage used</span>
+            <span>Indexed chunks</span>
             <div className="stat-icon grey"><HardDrive size={19} /></div>
           </div>
-          <h2>0 <small>GB</small></h2>
-          <p>Space occupied by indexed files</p>
-          <span className="stat-foot">Your device storage</span>
+          <h2>{chunkCount}</h2>
+          <p>Passages stored in local FTS5</p>
+          <span className="stat-foot">Local SQLite FTS5 index</span>
         </div>
       </section>
 
@@ -537,16 +565,45 @@ function App() {
                   padding: '0.9rem 0',
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
                   <div style={{ fontWeight: 600, fontSize: '0.95rem', color: '#F5F4EF' }}>
                     {fileNameFromPath(fullPath) || 'Untitled result'}
                   </div>
-                  {typeof r.score === 'number' && (
-                    <span style={{ fontSize: '0.78rem', color: '#8CCEB0' }}>
-                      score {r.score.toFixed(2)}
-                    </span>
-                  )}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    {typeof r.score === 'number' && (
+                      <span style={{ fontSize: '0.78rem', color: '#8CCEB0' }}>
+                        score {r.score.toFixed(2)}
+                      </span>
+                    )}
+                    {fullPath && (
+                      <button
+                        className="text-button"
+                        style={{ fontSize: '0.78rem' }}
+                        onClick={() => handleOpenFile(fullPath)}
+                      >
+                        Open
+                      </button>
+                    )}
+                  </div>
                 </div>
+                {Array.isArray(r.reasons) && r.reasons.length > 0 && (
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '0.35rem' }}>
+                    {r.reasons.map((reason) => (
+                      <span
+                        key={reason}
+                        style={{
+                          fontSize: '0.72rem',
+                          color: '#8BD7B7',
+                          background: '#173D30',
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                        }}
+                      >
+                        {reason}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 {r.snippet && (
                   <div style={{ fontSize: '0.85rem', color: '#C2CDC5', marginTop: '0.35rem', lineHeight: 1.5 }}>
                     {renderSnippet(r.snippet)}
