@@ -3,9 +3,13 @@
 import os
 import re
 import tempfile
+import threading
 from pathlib import Path
 
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+
 _whisper = None
+_whisper_lock = threading.Lock()
 
 FOLLOWUP_HINTS = {
     "it", "its", "that", "those", "this", "they", "them", "their",
@@ -16,18 +20,30 @@ FOLLOWUP_HINTS = {
 def _get_whisper():
     """Load tiny.en int8 capped at 2 CPU threads so any laptop stays cool."""
     global _whisper
-    if _whisper is None:
-        from faster_whisper import WhisperModel
+    with _whisper_lock:
+        if _whisper is None:
+            from faster_whisper import WhisperModel
 
-        threads = min(2, os.cpu_count() or 2)
-        _whisper = WhisperModel(
-            "tiny.en",
-            device="cpu",
-            compute_type="int8",
-            cpu_threads=threads,
-            num_workers=1,
-        )
+            threads = min(2, os.cpu_count() or 2)
+            _whisper = WhisperModel(
+                "tiny.en",
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=threads,
+                num_workers=1,
+            )
     return _whisper
+
+
+def prewarm_whisper():
+    """Load/download the speech model in a background thread on server startup."""
+    def _warm():
+        try:
+            _get_whisper()
+        except Exception:
+            pass
+
+    threading.Thread(target=_warm, name="sift-voice-prewarm", daemon=True).start()
 
 
 def transcribe_audio_bytes(audio_bytes: bytes, suffix: str = ".webm") -> str:

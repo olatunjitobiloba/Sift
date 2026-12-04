@@ -166,6 +166,7 @@ app.whenReady().then(async () => {
       minWidth: 960,
       minHeight: 640,
       title: 'Sift',
+      icon: path.join(__dirname, 'icon.png'),
       autoHideMenuBar: true,
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),

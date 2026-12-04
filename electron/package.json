@@ -20,7 +20,9 @@
     "files": [
       "main.js",
       "preload.js",
-      "package.json"
+      "package.json",
+      "icon.png",
+      "icon.ico"
     ],
     "extraResources": [
       {
@@ -33,6 +35,7 @@
       }
     ],
     "win": {
+      "icon": "icon.ico",
       "target": [
         {
           "target": "portable",

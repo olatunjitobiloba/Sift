@@ -167,7 +167,7 @@ function App() {
         )
         break
       }
-      setScanMessage(`Scanning files: ${st.done}/${st.total}...`)
+      setScanMessage(st.total > 0 ? `Scanning files: ${st.done}/${st.total}...` : 'Discovering files...')
     }
     if (!finished) {
       setScanMessage('Scan is still running in the background. Click Refresh to check progress.')
@@ -264,14 +264,12 @@ function App() {
   }
 
   const handleTogglePause = async () => {
-    setScanBusy(true)
     const { res } = await agentFetch(paused ? '/resume' : '/pause', { method: 'POST' })
     if (res?.ok) {
       const data = await res.json()
       setPaused(Boolean(data.paused))
       setScanMessage(data.paused ? 'Indexing paused.' : 'Indexing resumed.')
     }
-    setScanBusy(false)
   }
 
   const handleDeleteIndex = async () => {
@@ -369,20 +367,26 @@ function App() {
         stream.getTracks().forEach((t) => t.stop())
         const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })
         setVoiceBusy(true)
-        const { res } = await agentFetch('/voice/transcribe', {
-          method: 'POST',
-          headers: { 'Content-Type': blob.type || 'audio/webm' },
-          body: blob,
-        })
-        if (!res || !res.ok) {
-          const err = res ? await res.json().catch(() => ({})) : {}
-          setSearchError(err.detail || 'Could not transcribe audio. Install agent/requirements-voice.txt.')
-          setVoiceBusy(false)
+        let spokenText
+        try {
+          const { res } = await agentFetch('/voice/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': blob.type || 'audio/webm' },
+            body: blob,
+          })
+          if (!res || !res.ok) {
+            const err = res ? await res.json().catch(() => ({})) : {}
+            setSearchError(err.detail || 'Could not transcribe audio. Install agent/requirements-voice.txt.')
+            return
+          }
+          const data = await res.json()
+          spokenText = (data.text || '').trim()
+        } catch {
+          setSearchError('Could not reach local agent to transcribe audio.')
           return
+        } finally {
+          setVoiceBusy(false)
         }
-        const data = await res.json()
-        const spokenText = (data.text || '').trim()
-        setVoiceBusy(false)
         if (!spokenText) {
           setSearchError('Did not hear any speech. Try again.')
           return
@@ -981,7 +985,7 @@ function App() {
           <button className="filter-button" onClick={handleTriggerScan} disabled={scanBusy}>
             <ScanSearch size={16} /> Scan now
           </button>
-          <button className="filter-button" onClick={handleTogglePause} disabled={scanBusy}>
+          <button className="filter-button" onClick={handleTogglePause}>
             <Activity size={16} /> {paused ? 'Resume indexing' : 'Pause indexing'}
           </button>
         </div>
