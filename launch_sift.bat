@@ -15,7 +15,8 @@ if errorlevel 1 (
     "%PY%" -m pip install -r agent\requirements-desktop.txt || goto :err
 )
 
-if not exist "web\dist\index.html" (
+"%PY%" -c "from pathlib import Path; d=Path('web/dist/index.html'); src=[Path('web/App.jsx'),Path('web/App.css')]; raise SystemExit(0 if d.exists() and all(d.stat().st_mtime >= s.stat().st_mtime for s in src if s.exists()) else 1)"
+if errorlevel 1 (
     echo Building React frontend...
     pushd web
     if not exist "node_modules" call npm ci || goto :err

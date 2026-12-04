@@ -14,8 +14,8 @@ function App() {
   const [activePage, setActivePage] = useState('Overview')
   const [search, setSearch] = useState('')
  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 760)
-  const [agentToken, setAgentToken] = useState(() => localStorage.getItem('sift_token') || '')
-  const [agentPort, setAgentPort] = useState(() => localStorage.getItem('sift_port') || '8765')
+  const [agentToken, setAgentToken] = useState(() => sessionStorage.getItem('sift_token') || '')
+  const [agentPort, setAgentPort] = useState(() => sessionStorage.getItem('sift_port') || '8765')
   const [results, setResults] = useState(null)   // null = not searched yet
   const [loading, setLoading] = useState(false)
   const [searchError, setSearchError] = useState('')
@@ -64,12 +64,12 @@ function App() {
 
   const handleTokenChange = (value) => {
     setAgentToken(value)
-    localStorage.setItem('sift_token', value)
+    sessionStorage.setItem('sift_token', value)
   }
 
   const handlePortChange = (value) => {
     setAgentPort(value)
-    localStorage.setItem('sift_port', value)
+    sessionStorage.setItem('sift_port', value)
   }
 
   const isSiftAgentHealthy = async (port) => {
@@ -85,7 +85,7 @@ function App() {
 
   const agentFetch = async (path, options = {}) => {
     const preferredPort = /^\d+$/.test(agentPort.trim()) ? agentPort.trim() : '8765'
-    const token = (localStorage.getItem('sift_token') || agentToken).trim()
+    const token = (sessionStorage.getItem('sift_token') || agentToken).trim()
     const headers = { 'X-Sift-Token': token, ...(options.headers || {}) }
     const doFetch = (port) => fetch(`http://127.0.0.1:${port}${path}`, { ...options, headers })
 
@@ -149,17 +149,23 @@ function App() {
   }
 
   const pollScanUntilDone = async () => {
-    for (let i = 0; i < 120; i += 1) {
-      await new Promise((r) => setTimeout(r, 200))
+    let finished = false
+    for (let i = 0; i < 1000; i += 1) {
+      await new Promise((r) => setTimeout(r, 300))
       const { res } = await agentFetch('/scan/status')
       if (!res?.ok) break
       const st = await res.json()
       if (!st.running) {
+        finished = true
         setScanMessage(
           `Scan complete: ${st.indexed} indexed, ${st.unchanged} unchanged, ${st.removed} removed, ${st.failed} failed.`
         )
         break
       }
+      setScanMessage(`Scanning files: ${st.done}/${st.total}...`)
+    }
+    if (!finished) {
+      setScanMessage('Scan is still running in the background. Click Refresh to check progress.')
     }
     await refreshLibrary()
   }
@@ -843,7 +849,7 @@ function App() {
           <div className="settings-icon"><LockKeyhole size={19} /></div>
           <div>
             <strong>Local agent token and port</strong>
-            <p>Paste the token from ~/.sift/token (sent via X-Sift-Token to 127.0.0.1 only, saved in browser localStorage).</p>
+            <p>Paste the token from ~/.sift/token (sent via X-Sift-Token to 127.0.0.1 only, kept in sessionStorage for this window).</p>
             <div style={{ display: 'flex', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>
               <input
                 type="password"

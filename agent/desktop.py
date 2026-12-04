@@ -44,14 +44,19 @@ class _QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
-def start_static_server(dist_dir: Path, port: int = 5173):
-    """Serve built web/dist files on 127.0.0.1:5173 for CORS compatibility."""
-    if _port_open(port):
-        return None
+def start_static_server(dist_dir: Path, ports: tuple[int, ...] = (5173, 5174)):
+    """Serve built web/dist files on the first free loopback UI port."""
     handler = functools.partial(_QuietHandler, directory=str(dist_dir))
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server
+    for port in ports:
+        if _port_open(port):
+            continue
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            return server, port
+        except OSError:
+            continue
+    raise RuntimeError(f"All UI ports {ports} are occupied by another service.")
 
 
 def start_agent_server(port: int):
@@ -78,7 +83,7 @@ def main():
 
     import webview
 
-    ui_server = start_static_server(WEB_DIST, port=5173)
+    ui_server, ui_port = start_static_server(WEB_DIST, ports=(5173, 5174))
     agent_port, already_running = pick_agent_port()
     agent_server = None if already_running else start_agent_server(agent_port)
 
@@ -93,7 +98,7 @@ def main():
 
     window = webview.create_window(
         "Sift",
-        "http://127.0.0.1:5173",
+        f"http://127.0.0.1:{ui_port}",
         width=1240,
         height=820,
         min_size=(960, 640),
@@ -104,10 +109,10 @@ def main():
         if not token:
             return
         window.evaluate_js(
-            f"if (localStorage.getItem('sift_token') !== {json.dumps(token)} || "
-            f"localStorage.getItem('sift_port') !== {json.dumps(str(agent_port))}) {{"
-            f"localStorage.setItem('sift_token', {json.dumps(token)});"
-            f"localStorage.setItem('sift_port', {json.dumps(str(agent_port))});"
+            f"if (sessionStorage.getItem('sift_token') !== {json.dumps(token)} || "
+            f"sessionStorage.getItem('sift_port') !== {json.dumps(str(agent_port))}) {{"
+            f"sessionStorage.setItem('sift_token', {json.dumps(token)});"
+            f"sessionStorage.setItem('sift_port', {json.dumps(str(agent_port))});"
             f"location.reload(); }}"
         )
 

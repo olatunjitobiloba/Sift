@@ -335,3 +335,8 @@ def test_open_file_rejects_unindexed_path():
     assert res.status_code == 404
 
 
+def test_open_requires_token():
+    res = client.post("/open", json={"path": "C:/not/indexed/secret.txt"})
+    assert res.status_code == 401
+
+
