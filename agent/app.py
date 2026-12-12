@@ -72,6 +72,8 @@ app.add_middleware(
         "http://127.0.0.1:5173",
         "http://localhost:5174",
         "http://127.0.0.1:5174",
+        "http://localhost:8081",
+        "http://127.0.0.1:8081",
     ],
     allow_methods=["*"],
     allow_headers=["*"],
@@ -466,13 +468,44 @@ def open_file(f: Folder):
     return {"opened": p}
 
 
+def _audio_suffix(ctype: str, filename: str = "") -> str:
+    """Resolve a safe audio container suffix from filename or Content-Type."""
+    ext = Path(filename).suffix.lower() if filename else ""
+    if ext in (".wav", ".ogg", ".webm", ".m4a", ".mp3"):
+        return ext
+    c = ctype.lower()
+    if "wav" in c:
+        return ".wav"
+    if "ogg" in c:
+        return ".ogg"
+    if "m4a" in c or "mp4" in c or "aac" in c:
+        return ".m4a"
+    if "mp3" in c or "mpeg" in c:
+        return ".mp3"
+    return ".webm"
+
+
 @app.post("/voice/transcribe", dependencies=auth)
 async def voice_transcribe(request: Request):
+    from email.parser import BytesParser
     from voice import transcribe_audio_bytes
 
-    ctype = (request.headers.get("content-type") or "").lower()
-    suffix = ".wav" if "wav" in ctype else ".ogg" if "ogg" in ctype else ".webm"
-    audio = await request.body()
+    raw_ctype = request.headers.get("content-type") or ""
+    body = await request.body()
+    audio = body
+    suffix = _audio_suffix(raw_ctype)
+
+    if "multipart/form-data" in raw_ctype.lower():
+        msg = BytesParser().parsebytes(f"Content-Type: {raw_ctype}\r\n\r\n".encode("latin-1") + body)
+        for part in msg.walk():
+            if part.get_content_maintype() == "multipart":
+                continue
+            payload = part.get_payload(decode=True)
+            if payload:
+                audio = payload
+                suffix = _audio_suffix(part.get_content_type() or "", part.get_filename() or "")
+                break
+
     try:
         text = transcribe_audio_bytes(audio, suffix=suffix)
     except ValueError as exc:

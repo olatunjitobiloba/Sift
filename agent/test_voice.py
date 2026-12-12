@@ -61,3 +61,27 @@ def test_voice_ask_says_when_evidence_is_missing():
     assert body["grounded"] is False
     assert "could not find" in body["answer"].lower()
     assert body["sources"] == []
+
+
+def test_voice_transcribe_m4a_and_mp4_content_types(monkeypatch):
+    seen = []
+    monkeypatch.setattr("voice.transcribe_audio_bytes", lambda data, suffix=".webm": seen.append((data, suffix)) or "ok")
+
+    r1 = client.post("/voice/transcribe", headers={**H, "Content-Type": "audio/m4a"}, content=b"abc")
+    r2 = client.post("/voice/transcribe", headers={**H, "Content-Type": "audio/mp4"}, content=b"def")
+    assert r1.status_code == 200 and r2.status_code == 200
+    assert seen == [(b"abc", ".m4a"), (b"def", ".m4a")]
+
+
+def test_voice_transcribe_multipart_form_data(monkeypatch):
+    seen = []
+    monkeypatch.setattr("voice.transcribe_audio_bytes", lambda data, suffix=".webm": seen.append((data, suffix)) or "hello")
+
+    r = client.post(
+        "/voice/transcribe",
+        headers=H,
+        files={"file": ("recording.m4a", b"fake-m4a-bytes", "audio/m4a")},
+    )
+    assert r.status_code == 200
+    assert r.json() == {"text": "hello"}
+    assert seen == [(b"fake-m4a-bytes", ".m4a")]
