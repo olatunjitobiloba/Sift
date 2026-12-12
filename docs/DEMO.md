@@ -20,6 +20,14 @@
 4. Record a 30-second backup screen capture of the working desktop + Expo mobile flow in advance.
 5. Keep a mobile hotspot ready in case the demo room Wi-Fi isolates devices on the LAN.
 
+### Service Ports (Zero Conflict)
+
+| Service | Host / Port | Status in Week 13 Demo |
+|---|---|---|
+| Local Python Agent ([`agent/app.py`](../agent/app.py)) | `http://127.0.0.1:8765` *(or `8766` fallback)* | **Required — runs live** |
+| React Web UI (`web/`, Vite) | `http://localhost:5173` *(CORS allowed by agent)* | **Required — live search UI** |
+| Express Relay (`api/`, [`api/src/index.ts`](../api/src/index.ts)) | `http://localhost:3000` | **Scaffold only — does not ship/run in demo** ([ADR 003](./DECISIONS.md)) |
+
 ---
 
 ## 1B. Self-Checking Demo Queries (`demo/queries.json`)
@@ -78,7 +86,7 @@ Grab your token (`$TOKEN = Get-Content $HOME\.sift\token`) and show `GET /search
 2. Execute a query from the phone and show matching filename and snippet.
 
 ### Step 7: CI Gatekeeper & Evaluation Limits (4:15 – 5:00)
-1. Open `main` GitHub Actions ([Run #46183585406](https://github.com/olatunjitobiloba/Sift/actions/runs/46183585406), PR [#7](https://github.com/olatunjitobiloba/Sift/pull/7) merged) and [`docs/CI.md`](./CI.md) showing green `test` checks on `main`, plus PR #16 proving a broken test blocks merge (RED) before fixing (GREEN).
+1. Open `main` GitHub Actions ([Run #46698348984](https://github.com/olatunjitobiloba/Sift/actions/runs/46698348984), PR [#21](https://github.com/olatunjitobiloba/Sift/pull/21) merged; plus PR [#7](https://github.com/olatunjitobiloba/Sift/pull/7) & [Run #46183585406](https://github.com/olatunjitobiloba/Sift/actions/runs/46183585406)) and [`docs/CI.md`](./CI.md) showing green `test` checks on `main`, plus PR #16 proving a broken test blocks merge (RED) before fixing (GREEN).
 2. Present [`eval/BASELINE.md`](../eval/BASELINE.md) and [`eval/SPIKE.md`](../eval/SPIKE.md), explicitly noting the honest limits below.
 
 ---
@@ -87,7 +95,8 @@ Grab your token (`$TOKEN = Get-Content $HOME\.sift\token`) and show `GET /search
 
 Run the script twice with **Wi-Fi turned off** (or localhost-only isolation) prior to Week 13 presentation:
 - **Pass 1 (Local Core Rehearsal — Fresh Clone Verification, 2026-11-29):** Cloned `docs/day17-demo-polish` into an isolated temporary folder (`sift-test`), created a fresh `.venv` and installed `agent/requirements.txt` (`137.39 s` setup on Windows), started `uvicorn` on `127.0.0.1:8766` (automatic fallback around an occupied port `8765`), confirmed `401` on missing token, indexed all 9 `demo/` files, confirmed `"X9Q-409-KZ"` hit only `lab_codes.txt`, verified all 5 queries in `demo/queries.json` hit Rank 1 (`Recall@5 = 1.00`, `MRR = 1.00`, measured **1,535.7 ms total** via `eval/run_eval.py`), verified `private_*` exclusion purged `private_budget.txt` (`8` remaining), confirmed pause refused scan with `409` and resume recovered, and confirmed `DELETE /index` zeroed search hits while leaving files intact on disk (**`demo_steps_s = 29.23 s`**, total end-to-end **`177.53 s`**, `21 passed, 1 skipped` in `pytest`, plus `smoke OK`). Failures/notes: port `8765` conflict required `8766`, and `.venv` creation should be completed before stepping on stage (`137 s` cold setup).
-- **Pass 2 (Backup Plan — Wi-Fi Off / LAN Isolated):** Before Friday, run a second full walkthrough with desktop Wi-Fi toggled off and test Step 6 over a dedicated mobile hotspot (or keep Philip's 30-second screen recording queued in case campus Wi-Fi blocks peer-to-peer traffic).
+- **Pass 2 (Merged `main` `6081030` Timed Fresh-Clone + Live Web UI Check, 2026-12-01):** Cloned `main` (`2.24 s`), created `.venv` and installed `requirements.txt` (`56.72 s`), ran `pytest -q` (`21 passed, 1 skipped`, `5.04 s`), installed/linted/built `web/` (`24.05 s`, Vite build `784 ms`), booted agent on `127.0.0.1:8765` (`1.83 s`), ran `smoke.py` (`1.77 s`), ran API Steps 1–5 (`6.60 s`, all 5 `demo/queries.json` queries scored `recall@5 = 1.00, MRR = 1.00` in `1,268.5 ms`), and searched `"deadlock"` live in Playwright Chromium against `http://localhost:5173` (`os_deadlocks.txt`, `score 2.06`). **Failures caught & fixed in this branch:** (1) `smoke.py` previously left its temp `n.txt` folder in SQLite `folders` so `GET /files` showed 10 files instead of 9 -> fixed via `DELETE /folders` cleanup in `finally`; (2) sidebar `Settings` link clipped below `800px` viewport height -> fixed via `overflow-y: auto` and tighter sidebar spacing in `web/App.css`.
+- **Pass 3 (Team Laptop + Mobile Hotspot Check — Tomorrow Evening):** Run the full walkthrough once with team members driving on the presenting laptop with desktop Wi-Fi toggled off and mobile backup queued.
 
 ---
 
