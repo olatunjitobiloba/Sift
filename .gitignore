@@ -28,6 +28,8 @@ ENV/
 .pytest_cache/
 .coverage
 htmlcov/
+*.spec
+dist/
 
 # Node & Frontend (React / React Native / Expo)
 node_modules/
